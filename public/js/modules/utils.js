@@ -13,6 +13,27 @@ import { guideState } from './state.js';
  * @param {string} url - The original image URL.
  * @returns {string} The proxied URL, or the input unchanged when no proxying is needed.
  */
+/**
+ * mpegts.js options for live TV. Many IPTV providers send 20-25 s of buffered video as soon as a
+ * channel is opened; without latency chasing the player plays that whole buffer and stays that far
+ * behind live. These options jump close to the live edge when the delay grows too large and slightly
+ * speed up playback to absorb small drifts, while keeping a ~3 s safety buffer against stutter.
+ * (The previous 'liveBufferLatency' option does not exist in mpegts.js and had no effect.)
+ */
+export function liveMpegtsConfig() {
+    return {
+        enableStashBuffer: true,
+        stashInitialSize: 4096,
+        liveBufferLatencyChasing: true,
+        liveBufferLatencyMaxLatency: 8,
+        liveBufferLatencyMinRemain: 3,
+        liveSync: true,
+        liveSyncMaxLatency: 5,
+        liveSyncTargetLatency: 3,
+        liveSyncPlaybackRate: 1.1,
+    };
+}
+
 export function proxiedImageUrl(url) {
     if (!url || typeof url !== 'string') return '';
     if (url.startsWith('https://placehold.co/')) return url;

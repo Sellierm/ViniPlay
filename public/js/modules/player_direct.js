@@ -5,6 +5,7 @@
  * and a logging console for better error feedback.
  */
 
+import { liveMpegtsConfig } from './utils.js';
 import { UIElements, guideState, appState } from './state.js';
 import { showNotification } from './ui.js';
 // MODIFIED: Import stopStream to explicitly kill the server process.
@@ -561,12 +562,8 @@ function playLiveStream(url, streamType) {
         try {
             console.log(`[DEBUG] playLiveStream: Creating new mpegts.js player for URL: ${streamUrlToPlay}`);
 
-            const mpegtsConfig = {
-                enableStashBuffer: true,
-                stashInitialSize: 4096,
-                liveBufferLatency: 2.0,
-            };
-            logToPlayerConsole(`Player config: stashInitialSize=${mpegtsConfig.stashInitialSize}KB, liveBufferLatency=${mpegtsConfig.liveBufferLatency}s`);
+            const mpegtsConfig = liveMpegtsConfig();
+            logToPlayerConsole(`Player config: stashInitialSize=${mpegtsConfig.stashInitialSize}KB, live latency target=${mpegtsConfig.liveSyncTargetLatency}s (max ${mpegtsConfig.liveBufferLatencyMaxLatency}s)`);
 
             const newPlayer = mpegts.createPlayer({
                 type: 'mse',

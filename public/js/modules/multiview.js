@@ -8,7 +8,7 @@ import { appState, guideState, UIElements } from './state.js';
 import { apiFetch, stopStream, startRedirectStream, stopRedirectStream, sendRedirectHeartbeat } from './api.js';
 import { showNotification, openModal, closeModal, showConfirm } from './ui.js';
 import { ICONS } from './icons.js';
-import { proxiedImageUrl } from './utils.js';
+import { proxiedImageUrl, liveMpegtsConfig } from './utils.js';
 
 let grid;
 const players = new Map();
@@ -1878,11 +1878,7 @@ async function playChannelInWidget(widgetId, channel, gridstackItemContentEl) {
         }
     } else {
         if (mpegts.isSupported()) {
-            const mpegtsConfig = {
-                enableStashBuffer: true,
-                stashInitialSize: 4096,
-                liveBufferLatency: 2.0,
-            };
+            const mpegtsConfig = liveMpegtsConfig();
 
             const player = mpegts.createPlayer({
                 type: 'mse',

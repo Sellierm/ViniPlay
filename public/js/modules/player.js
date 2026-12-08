@@ -3,6 +3,7 @@
  * * Manages the video player functionality using mpegts.js and Google Cast.
  */
 
+import { liveMpegtsConfig } from './utils.js';
 import { appState, guideState, UIElements } from './state.js';
 // MODIFIED: Added stopStream and sendRedirectHeartbeat to the import
 import { saveUserSetting, stopStream, startRedirectStream, stopRedirectStream, sendRedirectHeartbeat, saveWatchProgressApi, getWatchProgress, deleteWatchProgress, withCsrfHeaders, appendCsrfQuery } from './api.js';
@@ -1285,11 +1286,7 @@ export const playChannel = (url, name, channelId) => {
     }
 
     if (mpegts.isSupported()) {
-        const mpegtsConfig = {
-            enableStashBuffer: true,
-            stashInitialSize: 4096,
-            liveBufferLatency: 2.0,
-        };
+        const mpegtsConfig = liveMpegtsConfig();
 
         appState.player = mpegts.createPlayer({
             type: 'mse',
