@@ -737,8 +737,16 @@ if (sessionSecret.includes('replace_this')) {
 // Each session middleware needs its own store instance: express-session attaches its cookie
 // settings to the store (store.generate), so a shared instance would mix the two cookie modes.
 // Both instances use the same SQLite table, so a session is valid whichever mode created it.
+// busy_timeout: a session write waits for a held lock instead of failing with SQLITE_BUSY, e.g. when
+// several clients reconnect at once while startup source processing holds the shared DB
+// (restored from #133, lost in DEV 0.12.2).
+const buildSessionStore = () => {
+    const store = new SQLiteStore({ db: 'viniplay.db', dir: DATA_DIR, table: 'sessions', concurrentDB: true });
+    store.db.run('PRAGMA busy_timeout = 8000');
+    return store;
+};
 const buildSessionMiddleware = (cookieOptions) => session({
-    store: new SQLiteStore({ db: 'viniplay.db', dir: DATA_DIR, table: 'sessions', concurrentDB: true }),
+    store: buildSessionStore(),
     secret: sessionSecret,
     resave: false,
     saveUninitialized: false,
