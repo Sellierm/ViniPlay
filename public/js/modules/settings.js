@@ -1531,10 +1531,12 @@ export const updateUIFromSettings = async () => {
     if (UIElements.smartLogoMatchingToggle) {
         UIElements.smartLogoMatchingToggle.checked = settings.smartLogoMatching !== false;
     }
-    refreshLogoCacheInfo();
-
-    // Fetch and display log info
-    refreshLogInfo();
+    // Logo cache stats and log info are admin-only endpoints: calling them for regular users
+    // showed an "Administrator privileges required." error toast on every page load.
+    if (appState.currentUser?.isAdmin) {
+        refreshLogoCacheInfo();
+        refreshLogInfo();
+    }
 
     // Render tables
     renderSourceTable('m3u');
@@ -2517,9 +2519,9 @@ export function switchSettingsSection(tabId) {
         UIElements.pageSettings.scrollTop = 0;
     }
 
-    if (targetTab === 'logos') {
+    if (targetTab === 'logos' && appState.currentUser?.isAdmin) {
         refreshLogoCacheInfo();
-    } else if (targetTab === 'logs') {
+    } else if (targetTab === 'logs' && appState.currentUser?.isAdmin) {
         refreshLogInfo();
     } else if (targetTab === 'users' && appState.currentUser?.isAdmin) {
         refreshUserList();

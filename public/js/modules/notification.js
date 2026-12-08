@@ -72,7 +72,7 @@ const isEmbeddedInFrame = () => {
     }
 };
 
-const EMBEDDED_NOTIFICATIONS_MESSAGE = 'Notifications are not available inside an embedded view. Open ViniPlay directly to enable them.';
+const EMBEDDED_NOTIFICATIONS_MESSAGE = 'Notifications are not available inside an embedded view. Use "Open in browser" (top right) to enable them.';
 
 /**
  * Subscribes the user to push notifications. Handles both initial subscription and re-subscription.

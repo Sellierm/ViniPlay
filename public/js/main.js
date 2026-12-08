@@ -734,7 +734,26 @@ window.__viniAndroidNavigateToProgram = (channelId, programStart, programId) => 
     navigateToProgramInGuide(channelId, programStart, programId);
 };
 
+/**
+ * When ViniPlay is embedded (Jellyfin custom tab, dashboard...), show an "Open in browser" button that opens
+ * the current view in a new top-level tab, where notifications, native fullscreen and full-size layout work.
+ */
+const setupOpenInBrowserButton = () => {
+    let framed;
+    try { framed = window.self !== window.top; } catch (e) { framed = true; }
+    const btn = document.getElementById('open-in-browser-btn');
+    if (!framed || !btn) return;
+    btn.classList.remove('hidden');
+    btn.classList.add('flex');
+    // Keep the link pointing at the current page (tab/hash) so the new tab opens where the user is.
+    const syncHref = () => { btn.href = window.location.href; };
+    syncHref();
+    btn.addEventListener('pointerdown', syncHref);
+    btn.addEventListener('focus', syncHref);
+};
+
 document.addEventListener('DOMContentLoaded', () => {
+    setupOpenInBrowserButton();
     initTelemetry();
     // NEW: Check for notification deep link parameters on initial load.
     const urlParams = new URLSearchParams(window.location.search);
