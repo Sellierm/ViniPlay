@@ -943,7 +943,11 @@ export async function refreshGuideAfterProcessing() {
         if (appState.db) {
             await appState.db.transaction(['guideData'], 'readwrite').objectStore('guideData').put(guideState.channels, 'channels');
             await appState.db.transaction(['guideData'], 'readwrite').objectStore('guideData').put(guideState.programs, 'programs');
+            if (config.settings?.sourcesLastUpdated) {
+                await appState.db.transaction(['guideData'], 'readwrite').objectStore('guideData').put(config.settings.sourcesLastUpdated, 'sourcesLastUpdated');
+            }
         }
+        appState.loadedSourcesVersion = config.settings?.sourcesLastUpdated || appState.loadedSourcesVersion;
 
         console.log('[UI_PROCESS_DEBUG] Guide data parsed and stored. Channels:', guideState.channels.length);
 

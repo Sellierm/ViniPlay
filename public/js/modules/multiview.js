@@ -1653,10 +1653,17 @@ function attachWidgetEventListeners(widgetContentEl, widgetId) {
     widgetContentEl.querySelectorAll('.fullscreen-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (videoEl.requestFullscreen) {
-                videoEl.requestFullscreen();
-            } else if (videoEl.webkitEnterFullscreen) {
-                videoEl.webkitEnterFullscreen();
+            const fsEnabled = document.fullscreenEnabled ?? document.webkitFullscreenEnabled;
+            if (fsEnabled === false || !videoEl.requestFullscreen) {
+                // Fullscreen API blocked (e.g. iframe without allowfullscreen): fall back.
+                if (videoEl.webkitEnterFullscreen) {
+                    videoEl.webkitEnterFullscreen();
+                } else {
+                    widgetContentEl.classList.toggle('vp-pseudo-fullscreen');
+                    document.body.classList.toggle('vp-pseudo-fullscreen-active', !!document.querySelector('.vp-pseudo-fullscreen'));
+                }
+            } else {
+                videoEl.requestFullscreen().catch(err => console.warn('[MULTIVIEW] Fullscreen request failed:', err));
             }
         });
     });

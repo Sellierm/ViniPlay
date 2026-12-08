@@ -150,6 +150,23 @@ export async function fetchConfig() {
 }
 
 /**
+ * Fetches only the timestamp of the last source (M3U/EPG) processing.
+ * Cheap way for an open client to know whether its guide data is stale.
+ * @returns {Promise<string|null|undefined>} The timestamp, null if never processed, undefined on failure.
+ */
+export async function fetchSourcesVersion() {
+    try {
+        const response = await fetch(`/api/sources-version?t=${Date.now()}`, { cache: 'no-store' });
+        if (!response.ok) return undefined;
+        const data = await response.json();
+        return data?.sourcesLastUpdated ?? null;
+    } catch (e) {
+        console.warn('[API] Could not fetch sources version:', e);
+        return undefined;
+    }
+}
+
+/**
  * Fetches the application version from the server.
  * @returns {Promise<string>} The version string (e.g., "1.0.0") or "Unknown" on failure.
  */

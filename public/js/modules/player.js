@@ -831,19 +831,60 @@ export function toggleAudioOnly(forceState = null, { restoreVideo = true } = {})
     }
 }
 
+const PSEUDO_FULLSCREEN_CLASS = 'vp-pseudo-fullscreen';
+
+/**
+ * True when the Fullscreen API is blocked, typically inside an <iframe> embedded
+ * without allow="fullscreen" / allowfullscreen (dashboards like Home Assistant, Organizr...).
+ */
+function isFullscreenApiBlocked() {
+    const enabled = document.fullscreenEnabled ?? document.webkitFullscreenEnabled;
+    return enabled === false;
+}
+
+function setPseudoFullscreen(container, active) {
+    if (!container) return;
+    container.classList.toggle(PSEUDO_FULLSCREEN_CLASS, active);
+    document.body.classList.toggle('vp-pseudo-fullscreen-active', active);
+    updateFullscreenButtonState();
+}
+
+/**
+ * Leaves the in-page fullscreen fallback, if active.
+ */
+export function exitPseudoFullscreen() {
+    document.querySelectorAll(`.${PSEUDO_FULLSCREEN_CLASS}`).forEach(el => setPseudoFullscreen(el, false));
+}
+
 /**
  * Toggles fullscreen on the #video-modal-container element so overlays remain visible and functional.
+ * Falls back to filling the viewport (the whole iframe when embedded) when the Fullscreen API is blocked.
  */
 export function toggleContainerFullscreen() {
     const container = document.getElementById('video-modal-container') || UIElements.videoModalContainer;
     if (!container) return;
 
+    if (container.classList.contains(PSEUDO_FULLSCREEN_CLASS)) {
+        setPseudoFullscreen(container, false);
+        return;
+    }
+
     const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!isFs && isFullscreenApiBlocked()) {
+        console.log('[PLAYER] Fullscreen API unavailable (embedded iframe without allowfullscreen?). Using in-page fullscreen.');
+        setPseudoFullscreen(container, true);
+        return;
+    }
     if (!isFs) {
         if (container.requestFullscreen) {
             container.requestFullscreen().catch(err => {
                 console.warn('[PLAYER] Container fullscreen request failed:', err);
-                UIElements.videoElement?.requestFullscreen?.().catch(console.error);
+                const videoRequest = UIElements.videoElement?.requestFullscreen?.();
+                if (videoRequest && typeof videoRequest.catch === 'function') {
+                    videoRequest.catch(() => setPseudoFullscreen(container, true));
+                } else {
+                    setPseudoFullscreen(container, true);
+                }
             });
         } else if (container.webkitRequestFullscreen) {
             container.webkitRequestFullscreen();
@@ -865,7 +906,7 @@ export function toggleContainerFullscreen() {
 function updateFullscreenButtonState() {
     const fsBtn = document.getElementById('player-fullscreen-btn') || UIElements.playerFullscreenBtn;
     if (!fsBtn) return;
-    const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.querySelector(`.${PSEUDO_FULLSCREEN_CLASS}`));
     if (isFs) {
         fsBtn.classList.add('text-blue-500');
         fsBtn.classList.remove('text-gray-400');
@@ -945,6 +986,7 @@ export async function forceRefreshStream() {
  */
 export const stopAndCleanupPlayer = async () => { // MODIFIED: Made function async
     isStoppingPlayer = true;
+    exitPseudoFullscreen();
     clearPipWindowWatch();
     try {
         tracePlayerAction('stopAndCleanupPlayer() invoked', {
@@ -2125,6 +2167,12 @@ export function setupPlayerEventListeners() {
         bindTap(playerFullscreenBtn, toggleContainerFullscreen);
     }
     document.addEventListener('fullscreenchange', updateFullscreenButtonState);
+    // Escape leaves the in-page fullscreen fallback (native fullscreen handles Escape itself).
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && document.querySelector(`.${PSEUDO_FULLSCREEN_CLASS}`)) {
+            exitPseudoFullscreen();
+        }
+    });
     document.addEventListener('webkitfullscreenchange', updateFullscreenButtonState);
 
     // Screen Wake Lock & Background Playback listeners

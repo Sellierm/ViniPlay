@@ -99,6 +99,20 @@ ViniPlay is designed for easy deployment using Docker.
         ```
         
         > **Security Note:** Your `SESSION_SECRET` should be a long, random string to properly secure user sessions.
+
+        > **Embedding in an iframe (Home Assistant, Organizr, Homarr...):** by default session cookies are `SameSite=Strict`, so a dashboard on another site cannot keep you logged in. Add the following to `.env` (HTTPS is required, since `SameSite=None` cookies are always `Secure`):
+        >
+        > ```
+        > IFRAME_EMBEDDING=true
+        > # Behind a TLS-terminating reverse proxy, trust it so secure cookies are set:
+        > TRUST_PROXY=1
+        > # Optional: restrict which sites may embed ViniPlay (CSP frame-ancestors)
+        > # FRAME_ANCESTORS='self' https://ha.example.com
+        > # Optional explicit override: strict | lax | none
+        > # COOKIE_SAMESITE=none
+        > ```
+        >
+        > Add `allow="fullscreen"` (or `allowfullscreen`) on the iframe for native fullscreen; without it the player falls back to filling the iframe.
     
 2.  **Build and Run the Container:**
     

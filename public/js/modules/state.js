@@ -8,6 +8,7 @@
 export const appState = {
     currentUser: null, // { username, isAdmin }
     appInitialized: false,
+    loadedSourcesVersion: undefined, // sourcesLastUpdated of the guide data currently displayed (undefined until first load)
     player: null, // mpegts.js player instance
     hlsPlayer: null, // Hls.js player instance for timeshift/DVR
     activeTimeshiftJobId: null, // Currently active timeshift job ID

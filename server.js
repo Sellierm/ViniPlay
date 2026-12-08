@@ -32,6 +32,70 @@ const XtreamClient = require('./xtreamClient');
 const activeRedirectStreams = new Map(); // Tracks live redirect streams for the admin UI
 
 const app = express();
+
+// --- Reverse proxy & iframe embedding configuration ---
+// TRUST_PROXY: value passed to Express' 'trust proxy' (e.g. "1", "loopback", "true").
+//   Needed behind a TLS-terminating reverse proxy so secure cookies are actually set.
+// IFRAME_EMBEDDING=true: allow ViniPlay to be embedded in an <iframe> served from another
+//   site (Home Assistant, Organizr, Homarr, ...). Switches cookies to SameSite=None; Secure;
+//   Partitioned, which requires HTTPS.
+// COOKIE_SAMESITE: explicit override (strict | lax | none). Defaults to 'strict', or 'none' when
+//   IFRAME_EMBEDDING is enabled.
+// FRAME_ANCESTORS: optional CSP frame-ancestors list restricting who may embed ViniPlay
+//   (e.g. "'self' https://ha.example.com"). Unset = no restriction header (legacy behaviour).
+const envFlag = (value) => /^(1|true|yes|on)$/i.test(String(value || '').trim());
+const IFRAME_EMBEDDING = envFlag(process.env.IFRAME_EMBEDDING);
+const FRAME_ANCESTORS = (process.env.FRAME_ANCESTORS || '').trim();
+
+if (process.env.TRUST_PROXY !== undefined && process.env.TRUST_PROXY !== '') {
+    const raw = process.env.TRUST_PROXY.trim();
+    let trustValue = raw;
+    if (/^(true|false)$/i.test(raw)) trustValue = raw.toLowerCase() === 'true';
+    else if (/^\d+$/.test(raw)) trustValue = parseInt(raw, 10);
+    app.set('trust proxy', trustValue);
+    console.log(`[SECURITY] Express 'trust proxy' set to: ${JSON.stringify(trustValue)}`);
+}
+
+const COOKIE_SAMESITE = (() => {
+    const raw = (process.env.COOKIE_SAMESITE || '').trim().toLowerCase();
+    if (['strict', 'lax', 'none'].includes(raw)) return raw;
+    if (raw) console.warn(`[SECURITY] Ignoring invalid COOKIE_SAMESITE value "${raw}".`);
+    return IFRAME_EMBEDDING ? 'none' : 'strict';
+})();
+// SameSite=None is only accepted by browsers together with Secure, which is only possible over HTTPS.
+// Plain-HTTP requests (e.g. http://LAN-IP:8998) therefore keep the legacy strict, non-secure cookies,
+// so local access keeps working while HTTPS access can be embedded.
+const isSecureRequest = (req) => Boolean(req && req.secure);
+const usesEmbedCookies = (req) => COOKIE_SAMESITE === 'none' && isSecureRequest(req);
+
+const baseCookieOptions = (req) => {
+    if (usesEmbedCookies(req)) {
+        // Partitioned (CHIPS) keeps the cookie usable when browsers block third-party cookies.
+        return { secure: true, sameSite: 'none', partitioned: true, path: '/' };
+    }
+    const sameSite = COOKIE_SAMESITE === 'none' ? 'strict' : COOKIE_SAMESITE;
+    return { secure: process.env.NODE_ENV === 'production', sameSite, path: '/' };
+};
+
+// Cookies are only cleared by the browser when the attributes match the ones used to set them.
+const clearAuthCookies = (req, res) => {
+    res.clearCookie('connect.sid', baseCookieOptions(req));
+    res.clearCookie('viniplay_csrf', baseCookieOptions(req));
+};
+
+if (COOKIE_SAMESITE === 'none') {
+    console.log('[SECURITY] Iframe embedding enabled: HTTPS requests use SameSite=None; Secure; Partitioned cookies (plain HTTP keeps SameSite=Strict).');
+    if (!app.get('trust proxy')) {
+        console.warn('[SECURITY] SameSite=None cookies are Secure-only. If ViniPlay runs behind an HTTPS reverse proxy, set TRUST_PROXY (e.g. TRUST_PROXY=1) or the session cookie will not be set.');
+    }
+}
+
+if (FRAME_ANCESTORS) {
+    app.use((req, res, next) => {
+        res.setHeader('Content-Security-Policy', `frame-ancestors ${FRAME_ANCESTORS}`);
+        next();
+    });
+}
 const port = 8998;
 const saltRounds = 10;
 // Initialize global variables at the top-level scope
@@ -504,11 +568,69 @@ app.use(express.static(PUBLIC_DIR, {
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 
+// Max delay accepted by setTimeout (~24.8 days). Larger values overflow and fire immediately.
+const MAX_TIMER_DELAY_MS = 2147483647;
+// Minimum delay before a scheduled refresh, so a restart or settings save never causes a burst of refreshes.
+const MIN_SCHEDULED_REFRESH_DELAY_MS = 60 * 1000;
+// In-memory record of the last scheduled refresh attempt per source (successful or not).
+const sourceLastRefreshAttempt = new Map();
+// Shared promise so several sources due at the same time trigger a single full re-processing.
+let scheduledSourceProcessing = null;
+
+/**
+ * Notifies every connected browser that the merged M3U/EPG changed, so open guides reload their data.
+ */
+function notifyClientsSourcesUpdated(trigger) {
+    try {
+        const sourcesLastUpdated = getSettings().sourcesLastUpdated || null;
+        broadcastSseToAll('sources-updated', { sourcesLastUpdated, trigger });
+    } catch (e) {
+        console.warn('[SSE] Could not broadcast sources-updated event:', e.message);
+    }
+}
+
+const runScheduledSourceProcessing = () => {
+    if (!scheduledSourceProcessing) {
+        scheduledSourceProcessing = (async () => {
+            try {
+                const result = await processAndMergeSources();
+                if (result.success) {
+                    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(result.updatedSettings, null, 2));
+                    notifyClientsSourcesUpdated('scheduled');
+                }
+                return result;
+            } finally {
+                scheduledSourceProcessing = null;
+            }
+        })();
+    }
+    return scheduledSourceProcessing;
+};
+
 const updateAndScheduleSourceRefreshes = () => {
     console.log('[SCHEDULER] Updating and scheduling all source refreshes...');
     const settings = getSettings();
     const allSources = [...(settings.m3uSources || []), ...(settings.epgSources || [])];
     const activeUrlSources = new Set();
+
+    const findCurrentSource = (sourceId) => {
+        const current = getSettings();
+        return [...(current.m3uSources || []), ...(current.epgSources || [])].find(s => s.id === sourceId);
+    };
+
+    // Time remaining before the source is due, based on its persisted lastUpdated timestamp
+    // (survives restarts) and the last in-memory attempt (avoids retry loops on failing sources).
+    // Sources without their own timestamp (e.g. Xtream EPG) fall back to the global processing timestamp.
+    const getLastUpdated = (source) =>
+        Date.parse(source.lastUpdated || '') || Date.parse(getSettings().sourcesLastUpdated || '') || 0;
+
+    const computeDelay = (source, periodMs) => {
+        const lastUpdated = getLastUpdated(source);
+        const lastAttempt = sourceLastRefreshAttempt.get(source.id) || 0;
+        const lastRun = Math.max(lastUpdated, lastAttempt);
+        const remaining = lastRun ? (lastRun + periodMs) - Date.now() : MIN_SCHEDULED_REFRESH_DELAY_MS;
+        return Math.min(MAX_TIMER_DELAY_MS, Math.max(MIN_SCHEDULED_REFRESH_DELAY_MS, remaining));
+    };
 
     allSources.forEach(source => {
         if (source.type === 'url' && source.isActive && source.refreshHours > 0) {
@@ -517,27 +639,41 @@ const updateAndScheduleSourceRefreshes = () => {
                 clearTimeout(sourceRefreshTimers.get(source.id));
             }
 
-            console.log(`[SCHEDULER] Scheduling refresh for "${source.name}" (ID: ${source.id}) every ${source.refreshHours} hours.`);
+            const periodMs = source.refreshHours * 3600 * 1000;
 
-            const scheduleNext = () => {
+            const scheduleNext = (delayMs) => {
                 const timeoutId = setTimeout(async () => {
+                    const current = findCurrentSource(source.id) || source;
+                    // Another source's refresh may already have re-processed everything recently.
+                    const remaining = computeDelay(current, periodMs);
+                    const lastUpdated = getLastUpdated(current);
+                    if (lastUpdated && Date.now() - lastUpdated < periodMs - MIN_SCHEDULED_REFRESH_DELAY_MS) {
+                        console.log(`[SCHEDULER_RUN] "${source.name}" was refreshed recently, next check in ${Math.round(remaining / 60000)} min.`);
+                        scheduleNext(remaining);
+                        return;
+                    }
+
                     console.log(`[SCHEDULER_RUN] Auto-refresh triggered for "${source.name}".`);
+                    sourceLastRefreshAttempt.set(source.id, Date.now());
                     try {
-                        const result = await processAndMergeSources();
-                        if (result.success) {
-                            fs.writeFileSync(SETTINGS_PATH, JSON.stringify(result.updatedSettings, null, 2));
+                        const result = await runScheduledSourceProcessing();
+                        if (result && result.success) {
                             console.log(`[SCHEDULER_RUN] Successfully refreshed and processed sources for "${source.name}".`);
+                        } else {
+                            console.error(`[SCHEDULER_RUN] Auto-refresh for "${source.name}" did not succeed:`, result?.message || 'unknown error');
                         }
                     } catch (error) {
                         console.error(`[SCHEDULER_RUN] Auto-refresh for "${source.name}" failed:`, error.message);
                     }
-                    scheduleNext();
-                }, source.refreshHours * 3600 * 1000);
+                    scheduleNext(Math.min(MAX_TIMER_DELAY_MS, periodMs));
+                }, delayMs);
 
                 sourceRefreshTimers.set(source.id, timeoutId);
             };
 
-            scheduleNext();
+            const initialDelay = computeDelay(source, periodMs);
+            console.log(`[SCHEDULER] Scheduling refresh for "${source.name}" (ID: ${source.id}) every ${source.refreshHours} hours, next run in ${Math.round(initialDelay / 60000)} min.`);
+            scheduleNext(initialDelay);
         }
     });
 
@@ -595,19 +731,26 @@ if (sessionSecret.includes('replace_this')) {
     console.warn('[SECURITY] Using a weak or default SESSION_SECRET. Please replace it.');
 }
 
-app.use(
-    session({
-        store: new SQLiteStore({ db: 'viniplay.db', dir: DATA_DIR, table: 'sessions', concurrentDB: true }),
-        secret: sessionSecret,
-        resave: false,
-        saveUninitialized: false,
-        cookie: {
-            maxAge: 30 * 24 * 60 * 60 * 1000,
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
-        },
-    })
+// Each session middleware needs its own store instance: express-session attaches its cookie
+// settings to the store (store.generate), so a shared instance would mix the two cookie modes.
+// Both instances use the same SQLite table, so a session is valid whichever mode created it.
+const buildSessionMiddleware = (cookieOptions) => session({
+    store: new SQLiteStore({ db: 'viniplay.db', dir: DATA_DIR, table: 'sessions', concurrentDB: true }),
+    secret: sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+        ...cookieOptions,
+        maxAge: 30 * 24 * 60 * 60 * 1000,
+        httpOnly: true,
+    },
+});
+const defaultSessionMiddleware = buildSessionMiddleware(baseCookieOptions(null));
+const embedSessionMiddleware = COOKIE_SAMESITE === 'none'
+    ? buildSessionMiddleware(baseCookieOptions({ secure: true }))
+    : defaultSessionMiddleware;
+app.use((req, res, next) =>
+    (usesEmbedCookies(req) ? embedSessionMiddleware : defaultSessionMiddleware)(req, res, next)
 );
 
 // --- Security Helpers: URL validation, safe FFmpeg arg builder, and CSRF protection ---
@@ -667,11 +810,9 @@ function parseCookieHeader(cookieHeader, name) {
 
 function setCsrfCookie(res, token) {
     res.cookie('viniplay_csrf', token, {
+        ...baseCookieOptions(res.req),
         maxAge: 30 * 24 * 60 * 60 * 1000,
         httpOnly: false,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        path: '/',
     });
 }
 
@@ -783,8 +924,7 @@ const requireAuth = (req, res, next) => {
         if (!user) {
             console.warn(`[AUTH_MIDDLEWARE] User ID ${req.session.userId} from session not found in DB. Destroying session.`);
             req.session.destroy();
-            res.clearCookie('connect.sid');
-            res.clearCookie('viniplay_csrf', { path: '/' });
+            clearAuthCookies(req, res);
             return res.status(401).json({ error: 'User account no longer exists. Please log in again.' });
         }
         // User exists, proceed.
@@ -3283,8 +3423,7 @@ app.post('/api/auth/logout', (req, res) => {
             console.error(`[AUTH_API] Error destroying session for user ${username}:`, err);
             return res.status(500).json({ error: 'Could not log out.' });
         }
-        res.clearCookie('connect.sid');
-        res.clearCookie('viniplay_csrf', { path: '/' });
+        clearAuthCookies(req, res);
         console.log(`[AUTH_API] User ${username} logged out. Session destroyed.`);
         res.json({ success: true });
     });
@@ -3692,6 +3831,12 @@ app.delete('/api/users/:id', requireAdmin, (req, res) => {
     });
 });
 // --- Protected IPTV API Endpoints ---
+// Lightweight endpoint so open clients can detect new guide data without downloading the full config.
+app.get('/api/sources-version', requireAuth, (req, res) => {
+    const settings = getSettings();
+    res.json({ sourcesLastUpdated: settings.sourcesLastUpdated || null });
+});
+
 app.get('/api/config', requireAuth, async (req, res) => {
     try {
         // ADDED vodMovies and vodSeries
@@ -5089,6 +5234,7 @@ app.post('/api/process-sources', requireAuth, async (req, res) => {
         if (result.success) {
             fs.writeFileSync(SETTINGS_PATH, JSON.stringify(result.updatedSettings, null, 2));
             console.log('[API] Source processing completed and settings saved (manual trigger).');
+            notifyClientsSourcesUpdated('manual');
             res.json({ success: true, message: 'Sources merged successfully.' });
         } else {
             res.status(500).json({ error: result.message || 'Failed to process sources.' });
@@ -5135,6 +5281,7 @@ app.post('/api/save/settings', requireAuth, async (req, res) => {
             const result = await processAndMergeSources();
             if (result.success) {
                 fs.writeFileSync(SETTINGS_PATH, JSON.stringify(result.updatedSettings, null, 2));
+                notifyClientsSourcesUpdated('timezone');
             }
         } else if (logoSettingsChanged) {
             console.log(`[API] Logo settings changed (storeLogosInternally=${newStoreLogos}, smartLogoMatching=${newSmartLogos}). Updating M3U logos...`);

@@ -6,7 +6,7 @@
  */
 
 import { appState, guideState, UIElements } from './modules/state.js';
-import { apiFetch, fetchConfig, getDeviceSetting, saveDeviceSetting } from './modules/api.js'; // IMPORTED fetchConfig & device settings
+import { apiFetch, fetchConfig, fetchSourcesVersion, getDeviceSetting, saveDeviceSetting } from './modules/api.js'; // IMPORTED fetchConfig & device settings
 import { checkAuthStatus, setupAuthEventListeners } from './modules/auth.js';
 import { handleGuideLoad, finalizeGuideLoad, setupGuideEventListeners, onGuideTabActivated } from './modules/guide.js';
 //-- ENHANCEMENT: Import playChannel to handle the remote channel change event.
@@ -67,9 +67,24 @@ function initializeSse() {
     console.log('[SSE] Initializing Server-Sent Events connection...');
     const eventSource = new EventSource('/api/events');
 
+    let sseHasConnectedBefore = false;
     eventSource.onopen = () => {
         console.log('[SSE] Connection to server opened.');
+        // Events sent while disconnected (sleep, network drop, container restart) are lost:
+        // check for newer guide data after every reconnection.
+        if (sseHasConnectedBefore) {
+            refreshGuideDataIfStale('sse-reconnect');
+        }
+        sseHasConnectedBefore = true;
     };
+
+    // The server re-processed the M3U/EPG sources (scheduled refresh, manual processing, timezone change).
+    eventSource.addEventListener('sources-updated', (event) => {
+        let data = {};
+        try { data = JSON.parse(event.data || '{}'); } catch (e) { /* ignore */ }
+        console.log('[SSE] Received "sources-updated" event:', data);
+        refreshGuideDataIfStale('sse', data.sourcesLastUpdated);
+    });
 
     eventSource.onerror = (error) => {
         console.error('[SSE] EventSource failed:', error);
@@ -267,6 +282,7 @@ export async function initMainApp() {
                 guideState.programs = cachedPrograms;
                 await finalizeGuideLoad(true); // true indicates first load
                 loadedFromCache = true;
+                appState.loadedSourcesVersion = serverTimestamp || null;
             }
         }
 
@@ -278,9 +294,11 @@ export async function initMainApp() {
                 // After successfully loading from server, update the local timestamp and signature.
                 await saveDataToDB('sourcesLastUpdated', serverTimestamp);
                 await saveDataToDB('userPermissionsSignature', serverUserSig);
+                appState.loadedSourcesVersion = serverTimestamp || null;
                 console.log('[MAIN_CACHE] Updated local timestamp and permission signature to match server.');
             } else {
                 console.log('[MAIN] No M3U content from server or cache. Displaying no data message.');
+                appState.loadedSourcesVersion = serverTimestamp || null;
                 UIElements.initialLoadingIndicator.classList.add('hidden');
                 UIElements.noDataMessage.classList.remove('hidden');
             }
@@ -318,6 +336,9 @@ export async function initMainApp() {
         initializeSse();
         console.log('[MAIN] Server-Sent Events listener initialized.');
 
+        // Fallback for when SSE is unavailable (some proxies/iframes buffer or cut event streams).
+        startGuideDataPolling();
+
     } catch (e) {
         console.error('[MAIN] Application initialization failed:', e);
         showNotification("Initialization failed: " + e.message, true);
@@ -352,6 +373,77 @@ function openDB() {
             // Add any future schema upgrades here
         };
     });
+}
+
+// --- Live guide data refresh ---
+const GUIDE_DATA_POLL_INTERVAL_MS = 15 * 60 * 1000;
+const GUIDE_DATA_MIN_CHECK_INTERVAL_MS = 60 * 1000;
+let guideDataRefreshInFlight = null;
+let lastGuideDataCheckAt = 0;
+let guideDataPollTimer = null;
+
+/**
+ * Reloads the channel list and EPG in place when the server has newer data than what is displayed,
+ * so the guide stays current without a full page reload (e.g. a long-lived tab or an iframe dashboard).
+ * @param {string} reason - What triggered the check (for logs).
+ * @param {string} [knownServerVersion] - Version announced by the server, to skip the version request.
+ */
+async function refreshGuideDataIfStale(reason, knownServerVersion, force = false) {
+    if (guideDataRefreshInFlight) return guideDataRefreshInFlight;
+    // Only once the initial load has completed.
+    if (appState.loadedSourcesVersion === undefined) return;
+    // SSE notifications always check; passive triggers are throttled.
+    if (!force && !knownServerVersion && Date.now() - lastGuideDataCheckAt < GUIDE_DATA_MIN_CHECK_INTERVAL_MS) return;
+    lastGuideDataCheckAt = Date.now();
+
+    guideDataRefreshInFlight = (async () => {
+        try {
+            const serverVersion = knownServerVersion || await fetchSourcesVersion();
+            if (!serverVersion || serverVersion === appState.loadedSourcesVersion) return;
+            // Skip while the manual processing flow is running: it refreshes the guide itself.
+            if (UIElements.processingStatusModal && !UIElements.processingStatusModal.classList.contains('hidden')) return;
+
+            console.log(`[GUIDE_REFRESH] New guide data on server (${serverVersion}, loaded: ${appState.loadedSourcesVersion}). Reloading (${reason}).`);
+            const config = await fetchConfig();
+            if (!config) return;
+
+            const preservedChannelWidth = guideState.settings?.channelColumnWidth;
+            Object.assign(guideState.settings, config.settings || {});
+            if (preservedChannelWidth !== undefined) {
+                guideState.settings.channelColumnWidth = preservedChannelWidth;
+            }
+            guideState.vodMovies = config.vodMovies || guideState.vodMovies;
+            guideState.vodSeries = config.vodSeries || guideState.vodSeries;
+
+            const newVersion = config.settings?.sourcesLastUpdated || serverVersion;
+            if (config.m3uContent) {
+                await handleGuideLoad(config.m3uContent, config.epgContent, false);
+                await saveDataToDB('sourcesLastUpdated', newVersion).catch(() => {});
+                if (config.settings?.userPermissionsSignature) {
+                    await saveDataToDB('userPermissionsSignature', config.settings.userPermissionsSignature).catch(() => {});
+                }
+                UIElements.noDataMessage?.classList.add('hidden');
+            }
+            appState.loadedSourcesVersion = newVersion;
+            updateUIFromSettings();
+            console.log('[GUIDE_REFRESH] Guide data reloaded.');
+            showNotification('TV Guide updated.', false, 2500);
+        } catch (e) {
+            console.warn('[GUIDE_REFRESH] Could not refresh guide data:', e);
+        } finally {
+            guideDataRefreshInFlight = null;
+        }
+    })();
+    return guideDataRefreshInFlight;
+}
+
+function startGuideDataPolling() {
+    if (guideDataPollTimer) clearInterval(guideDataPollTimer);
+    guideDataPollTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+            refreshGuideDataIfStale('poll');
+        }
+    }, GUIDE_DATA_POLL_INTERVAL_MS);
 }
 
 /**
@@ -512,6 +604,7 @@ function setupCoreEventListeners() {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
             console.log('[MAIN] Tab is visible again, refreshing data for current page.');
+            refreshGuideDataIfStale('visible');
             const currentPage = window.location.pathname;
             if (currentPage === '/' || currentPage.startsWith('/tvguide')) {
                 onGuideTabActivated();
@@ -618,11 +711,19 @@ function setupCoreEventListeners() {
     // monitor the processes of channel sources
     document.addEventListener('background-process-finished', () => {
         console.log('[MAIN] Detected background process has finished.');
-        showConfirm(
-            'Sources Processed',
-            'Your sources have finished processing in the background. Would you like to update the TV Guide now?',
-            refreshGuideAfterProcessing // The callback function to execute on confirm
-        );
+        // The guide now reloads itself when the server announces new data ('sources-updated' SSE).
+        // Only fall back to asking the user if, after a short wait, the displayed data is still stale.
+        setTimeout(async () => {
+            await refreshGuideDataIfStale('processing-finished', undefined, true);
+            const serverVersion = await fetchSourcesVersion();
+            if (serverVersion && serverVersion !== appState.loadedSourcesVersion) {
+                showConfirm(
+                    'Sources Processed',
+                    'Your sources have finished processing in the background. Would you like to update the TV Guide now?',
+                    refreshGuideAfterProcessing // The callback function to execute on confirm
+                );
+            }
+        }, 3000);
     });
 }
 

@@ -1608,6 +1608,29 @@
         body.android-pip-mode #page-multiview:not(.hidden) .player-bottom-hud {
             display: none !important;
         }
+        /* In-page fullscreen fallback, used when the Fullscreen API is blocked (embedded iframe without allowfullscreen) */
+        .vp-pseudo-fullscreen {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            height: 100dvh !important;
+            max-width: none !important;
+            max-height: none !important;
+            margin: 0 !important;
+            border-radius: 0 !important;
+            transform: none !important;
+            z-index: 2147483000 !important;
+            background: #000;
+        }
+        .vp-pseudo-fullscreen video {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: contain;
+        }
+        body.vp-pseudo-fullscreen-active {
+            overflow: hidden;
+        }
     </style>
 </head>
 
