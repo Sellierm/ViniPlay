@@ -655,7 +655,10 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
                 const sourceBadgeColor = sourceColorMap.get(channel.source);
                 const sourceBadgeHTML = guideState.channelSources.size > 1 ? `<span class="source-badge ${sourceBadgeColor} text-white">${channel.source}</span>` : '';
                 const chnoBadgeHTML = channel.chno ? `<span class="chno-badge">${channel.chno}</span>` : '';
-                const themeBadgeHTML = (showThemeBadges && channel.group) ? `<span class="theme-badge" title="${escapeText(channel.group)}">${escapeText(themeLabel(channel.group))}</span>` : '';
+                // Theme sort: label the first channel of each theme block (a header row would break row virtualization).
+                const prevChannel = i > 0 ? channelsToRender[i - 1] : null;
+                const isThemeStart = showThemeBadges && (!prevChannel || themeLabel(prevChannel.group) !== themeLabel(channel.group));
+                const themeHeaderHTML = isThemeStart ? `<span class="theme-start-label" title="${escapeText(channel.group || '')}">${escapeText(themeLabel(channel.group))}</span>` : '';
 
                 const starIconHTML = ICONS.star.replace(
                     'class="w-5 h-5"',
@@ -676,14 +679,14 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
                 }
 
                 const channelInfoHTML = `
-                    <div class="channel-info p-2 flex items-center justify-between cursor-pointer" data-url="${channel.url}" data-name="${channelName}" data-id="${channel.id}" data-channel-index="${i}">
+                    <div class="channel-info p-2 flex items-center justify-between cursor-pointer${isThemeStart ? ' theme-start' : ''}" data-url="${channel.url}" data-name="${channelName}" data-id="${channel.id}" data-channel-index="${i}">
                         <div class="flex items-center overflow-hidden flex-grow min-w-0">
                             <img src="${effectiveLogoUrl}" data-logo-src="${rawLogoUrl || ''}" onload="if (this.src !== '${fallbackLogoUrl}' && window.__viniClearLogoFailed) window.__viniClearLogoFailed(this.dataset.logoSrc);" onerror="window.__viniMarkLogoFailed && window.__viniMarkLogoFailed(this.dataset.logoSrc); this.onerror=null; this.src='${fallbackLogoUrl}';" class="w-12 h-12 object-contain mr-3 flex-shrink-0 rounded-md bg-gray-700">
                             <div class="flex-grow min-w-0 channel-details">
+                                ${themeHeaderHTML}
                                 <span class="font-semibold text-sm truncate block">${channelName}</span>
                                 <div class="flex items-center gap-2 mt-1">
                                     ${chnoBadgeHTML}
-                                    ${themeBadgeHTML}
                                     ${sourceBadgeHTML}
                                 </div>
                             </div>
@@ -1699,7 +1702,7 @@ export function setupGuideEventListeners() {
         sortSelect.addEventListener('change', () => {
             guideState.settings.guideSortMode = sortSelect.value;
             saveDeviceSetting('guideSortMode', sortSelect.value);
-            handleSearchAndFilter(false);
+            handleSearchAndFilter(true); // stay on "now" like the quick filters do
         });
     }
     const sourceContainer = document.getElementById('source-filter-container');
