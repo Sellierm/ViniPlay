@@ -155,6 +155,7 @@ All configuration is done via the web interface in the **Settings** tab.
 -   **Processing:** After adding sources, click the **Process Sources & View Guide** button to download, parse, and merge all your data.
 -   **Player Settings:** Manage User-Agent strings and define `ffmpeg` stream profiles.
 -   **User Management (Admin):** Admins can create, edit, and delete user accounts.
+-   **Language:** The interface is available in French (default) and English. Use the **FR / EN** selector in the header; the choice is saved per device. Translations live in `public/js/modules/i18n.js` (English source text → translation); channel names, programme and VOD titles are never translated.
 
 ---
 ## 🏗️ Project Structure

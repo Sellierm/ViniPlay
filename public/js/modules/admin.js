@@ -3,6 +3,7 @@
  * Manages all client-side functionality for the redesigned Tautulli-style Admin Activity & Analytics page.
  */
 
+import { t } from './i18n.js';
 import { UIElements, guideState, adminState, appState } from './state.js';
 import { apiFetch, saveUserSetting } from './api.js';
 import { showNotification, showConfirm, openModal } from './ui.js';
@@ -962,7 +963,7 @@ export function setupAdminEventListeners() {
 
     // Broadcast message listener
     UIElements.broadcastMessageBtn?.addEventListener('click', () => {
-        const message = prompt("Enter the broadcast message to send to all active users:");
+        const message = prompt(t("Enter the broadcast message to send to all active users:"));
         if (message && message.trim()) {
             apiFetch('/api/admin/broadcast', {
                 method: 'POST',

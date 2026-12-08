@@ -5,6 +5,7 @@
  * Initializes the app by setting up authentication, event listeners, and loading initial data.
  */
 
+import './modules/i18n.js'; // first: translates the UI (default French) and localizes dates
 import { appState, guideState, UIElements } from './modules/state.js';
 import { apiFetch, fetchConfig, fetchSourcesVersion, getDeviceSetting, saveDeviceSetting } from './modules/api.js'; // IMPORTED fetchConfig & device settings
 import { checkAuthStatus, setupAuthEventListeners } from './modules/auth.js';
