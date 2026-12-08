@@ -641,6 +641,7 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
             const sourceColors = ['bg-blue-600', 'bg-green-600', 'bg-pink-600', 'bg-yellow-500', 'bg-indigo-600', 'bg-red-600'];
             const sourceColorMap = new Map();
             let colorIndex = 0;
+            const showThemeBadges = getGuideSortMode() === 'theme';
 
             for (let i = startIndex; i < endIndex; i++) {
                 const channel = channelsToRender[i];
@@ -654,6 +655,7 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
                 const sourceBadgeColor = sourceColorMap.get(channel.source);
                 const sourceBadgeHTML = guideState.channelSources.size > 1 ? `<span class="source-badge ${sourceBadgeColor} text-white">${channel.source}</span>` : '';
                 const chnoBadgeHTML = channel.chno ? `<span class="chno-badge">${channel.chno}</span>` : '';
+                const themeBadgeHTML = (showThemeBadges && channel.group) ? `<span class="theme-badge" title="${escapeText(channel.group)}">${escapeText(themeLabel(channel.group))}</span>` : '';
 
                 const starIconHTML = ICONS.star.replace(
                     'class="w-5 h-5"',
@@ -681,6 +683,7 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
                                 <span class="font-semibold text-sm truncate block">${channelName}</span>
                                 <div class="flex items-center gap-2 mt-1">
                                     ${chnoBadgeHTML}
+                                    ${themeBadgeHTML}
                                     ${sourceBadgeHTML}
                                 </div>
                             </div>
@@ -1446,6 +1449,51 @@ const populateGroupFilter = () => {
  * @param {boolean} preserveScroll - Indicates if scroll position should be preserved.
  * @returns {Promise<boolean>} A promise that resolves when the re-render is complete.
  */
+// --- Channel sorting (default / number / theme / name) ---
+const GUIDE_SORT_MODES = ['default', 'number', 'theme', 'name'];
+const getGuideSortMode = () => {
+    const mode = guideState.settings.guideSortMode || getDeviceSetting('guideSortMode', 'default');
+    return GUIDE_SORT_MODES.includes(mode) ? mode : 'default';
+};
+// "Canal+: Sports" -> "Sports": drop a short provider/bouquet prefix so the theme reads cleanly.
+const themeLabel = (group) => (group || 'Other').replace(/^[^:|]{1,24}:\s+/, '');
+const escapeText = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const chnoValue = (ch) => { const n = parseFloat(ch.chno); return Number.isFinite(n) ? n : Infinity; };
+
+/**
+ * Returns the channels in the requested order without mutating the input.
+ * - number: by channel number (channels without one last), ties keep the playlist order;
+ * - theme: grouped by channel group, themes ordered by their lowest channel number (so the theme of
+ *   channel 1 comes first), channels inside a theme by number;
+ * - name: alphabetical, natural ("Channel 2" before "Channel 10").
+ */
+const sortChannelsForGuide = (channels, mode) => {
+    if (mode === 'default' || channels.length < 2) return channels;
+    const items = channels.map((ch, i) => ({ ch, i }));
+    const byNumber = (a, b) => (chnoValue(a.ch) - chnoValue(b.ch)) || (a.i - b.i);
+    if (mode === 'number') return items.sort(byNumber).map(x => x.ch);
+    if (mode === 'name') {
+        const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+        return items.sort((a, b) => collator.compare(a.ch.displayName || a.ch.name || '', b.ch.displayName || b.ch.name || '') || (a.i - b.i)).map(x => x.ch);
+    }
+    // theme
+    const rank = new Map(); // theme -> [lowest channel number, first position]
+    for (const { ch, i } of items) {
+        const key = themeLabel(ch.group);
+        const r = rank.get(key);
+        if (!r) rank.set(key, [chnoValue(ch), i]);
+        else r[0] = Math.min(r[0], chnoValue(ch));
+    }
+    const themeCmp = (ta, tb) => {
+        const ra = rank.get(ta), rb = rank.get(tb);
+        return ((ra[0] - rb[0]) || 0) || (ra[1] - rb[1]);
+    };
+    return items.sort((a, b) => {
+        const ta = themeLabel(a.ch.group), tb = themeLabel(b.ch.group);
+        return ta === tb ? byNumber(a, b) : themeCmp(ta, tb);
+    }).map(x => x.ch);
+};
+
 export function handleSearchAndFilter(shouldCenter = false, preserveScroll = false) {
     const searchTerm = UIElements.searchInput.value.trim().toLowerCase();
     const selectedGroups = guideState.settings.activeGroupFilter;
@@ -1524,6 +1572,11 @@ export function handleSearchAndFilter(shouldCenter = false, preserveScroll = fal
     // If preserveScroll is true, we NEVER reset.
     // If shouldCenter is true, we also don't reset (because we want to scroll to a specific place, not 0,0).
     // So we only reset if BOTH are false.
+    // Recents keep their "most recent first" order; everything else follows the chosen sort.
+    if (activeQuick !== 'recents') {
+        channelsForGuide = sortChannelsForGuide(channelsForGuide, getGuideSortMode());
+    }
+
     const resetScroll = !shouldCenter && !preserveScroll;
     return renderGuide(channelsForGuide, resetScroll, shouldCenter);
 };
@@ -1639,6 +1692,16 @@ export const scrollToChannel = (channelId) => {
  * Sets up all event listeners for the guide page.
  */
 export function setupGuideEventListeners() {
+    const sortSelect = document.getElementById('guide-sort-select');
+    if (sortSelect && !sortSelect.dataset.bound) {
+        sortSelect.dataset.bound = '1';
+        sortSelect.value = getGuideSortMode();
+        sortSelect.addEventListener('change', () => {
+            guideState.settings.guideSortMode = sortSelect.value;
+            saveDeviceSetting('guideSortMode', sortSelect.value);
+            handleSearchAndFilter(false);
+        });
+    }
     const sourceContainer = document.getElementById('source-filter-container');
     const sourceBtn = document.getElementById('source-filter');
     const sourcePanel = document.getElementById('source-filter-panel');

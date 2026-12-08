@@ -363,6 +363,20 @@
             text-transform: uppercase;
         }
 
+        .theme-badge {
+            font-size: 0.65rem;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background-color: #374151;
+            color: #d1d5db;
+            max-width: 9rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex-shrink: 1;
+        }
+
         .chno-badge {
             font-size: 0.65rem;
             font-weight: 600;
@@ -1773,6 +1787,17 @@
 
                     <div
                         class="col-span-2 relative w-full sm:w-auto grid grid-cols-1 sm:flex sm:items-center sm:justify-end gap-2 filter-search-controls">
+                        <!-- Channel Sort -->
+                        <div id="guide-sort-container" class="relative">
+                            <select id="guide-sort-select" title="Sort channels" aria-label="Sort channels"
+                                class="w-full sm:w-auto bg-gray-700 hover:bg-gray-600 border border-gray-600 rounded-md px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors cursor-pointer">
+                                <option value="default">Sort: Default</option>
+                                <option value="number">Sort: Channel number</option>
+                                <option value="theme">Sort: Theme</option>
+                                <option value="name">Sort: Name A-Z</option>
+                            </select>
+                        </div>
+
                         <!-- Source Pick List Filter -->
                         <div id="source-filter-container" class="relative">
                             <button type="button" id="source-filter" aria-haspopup="listbox" aria-expanded="false"
