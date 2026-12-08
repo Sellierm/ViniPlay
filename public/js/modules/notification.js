@@ -144,6 +144,9 @@ export async function subscribeUserToPush(force = false) {
             if (force) showNotification(EMBEDDED_NOTIFICATIONS_MESSAGE, true, 8000);
         } else if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
             showNotification('Notifications are blocked by your browser. Please enable them manually.', true, 8000);
+        } else if (navigator.brave && error && error.name === 'AbortError') {
+            // Brave disables the push service by default: subscribe() fails with "push service error".
+            showNotification('Brave blocks push notifications by default. Enable "Use Google services for push messaging" in brave://settings/privacy, restart Brave, then try again.', true, 12000);
         } else {
             showNotification('Failed to set up notifications. Check browser console.', true);
         }
