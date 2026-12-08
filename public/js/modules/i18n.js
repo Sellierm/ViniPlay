@@ -61,6 +61,8 @@ const FR = {
     'Failed to connect to authentication server.': 'Impossible de joindre le serveur d\'authentification.',
     'Failed to log out. Please try again.': 'Échec de la déconnexion. Réessayez.', 'Could not log out.': 'Déconnexion impossible.',
     'Administrator privileges required.': 'Droits administrateur requis.',
+    'Your session has expired. Please log in again.': 'Votre session a expiré. Reconnectez-vous.',
+    'Could not verify authentication status. Please check server connection.': 'Impossible de vérifier la connexion. Vérifiez l\'accès au serveur.',
     'User account no longer exists. Please log in again.': 'Ce compte n\'existe plus. Reconnectez-vous.',
 
     // TV Guide
