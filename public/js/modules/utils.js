@@ -15,9 +15,11 @@ import { guideState } from './state.js';
  */
 /**
  * mpegts.js options for live TV. Many IPTV providers send 20-25 s of buffered video as soon as a
- * channel is opened; without latency chasing the player plays that whole buffer and stays that far
- * behind live. These options jump close to the live edge when the delay grows too large and slightly
- * speed up playback to absorb small drifts, while keeping a ~3 s safety buffer against stutter.
+ * channel is opened and sometimes re-send bursts mid-stream; without latency chasing the player plays
+ * all of it and stays 20-30 s behind live. Measured on a real provider (headless Chrome, 90 s runs):
+ *  - chasing at 8 s / keep 3 s: ~3 s behind but frequent jumps and stalls;
+ *  - jump only beyond 25 s (keep 10 s) + x1.15 catch-up between 10 and 14 s: at most one jump at
+ *    start-up, no repeated skipping, ~9-12 s behind live instead of 21-28 s.
  * (The previous 'liveBufferLatency' option does not exist in mpegts.js and had no effect.)
  */
 export function liveMpegtsConfig() {
@@ -25,12 +27,12 @@ export function liveMpegtsConfig() {
         enableStashBuffer: true,
         stashInitialSize: 4096,
         liveBufferLatencyChasing: true,
-        liveBufferLatencyMaxLatency: 8,
-        liveBufferLatencyMinRemain: 3,
+        liveBufferLatencyMaxLatency: 25,
+        liveBufferLatencyMinRemain: 10,
         liveSync: true,
-        liveSyncMaxLatency: 5,
-        liveSyncTargetLatency: 3,
-        liveSyncPlaybackRate: 1.1,
+        liveSyncMaxLatency: 14,
+        liveSyncTargetLatency: 10,
+        liveSyncPlaybackRate: 1.15,
     };
 }
 
