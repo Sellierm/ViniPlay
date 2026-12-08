@@ -61,6 +61,20 @@ async function unsubscribeCurrentUser() {
 }
 
 /**
+ * True when ViniPlay runs inside an iframe (e.g. a Jellyfin custom tab or a dashboard).
+ * Browsers never grant notification permission to cross-origin iframes.
+ */
+const isEmbeddedInFrame = () => {
+    try {
+        return window.self !== window.top;
+    } catch (e) {
+        return true; // Cross-origin access to window.top throws: we are framed.
+    }
+};
+
+const EMBEDDED_NOTIFICATIONS_MESSAGE = 'Notifications are not available inside an embedded view. Open ViniPlay directly to enable them.';
+
+/**
  * Subscribes the user to push notifications. Handles both initial subscription and re-subscription.
  * @param {boolean} force - If true, will unsubscribe first before creating a new subscription.
  */
@@ -80,6 +94,12 @@ export async function subscribeUserToPush(force = false) {
 
     if (!appState.swRegistration) {
         console.warn('[NOTIF] Service worker not registered yet. Cannot subscribe.');
+        return;
+    }
+
+    // Inside an iframe the permission can't be granted: don't try (and don't warn) automatically.
+    if (!force && isEmbeddedInFrame() && (typeof Notification === 'undefined' || Notification.permission !== 'granted')) {
+        console.log('[NOTIF] Embedded in an iframe without notification permission. Skipping automatic push subscription.');
         return;
     }
 
@@ -120,7 +140,9 @@ export async function subscribeUserToPush(force = false) {
         }
     } catch (error) {
         console.error('[NOTIF] Failed to subscribe user:', error);
-        if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+        if (isEmbeddedInFrame()) {
+            if (force) showNotification(EMBEDDED_NOTIFICATIONS_MESSAGE, true, 8000);
+        } else if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
             showNotification('Notifications are blocked by your browser. Please enable them manually.', true, 8000);
         } else {
             showNotification('Failed to set up notifications. Check browser console.', true);
@@ -174,6 +196,10 @@ export const addOrRemoveNotification = async (programDetails) => {
         );
     } else {
         if (!window.ViniAndroid) {
+            if (isEmbeddedInFrame() && Notification.permission !== 'granted') {
+                showNotification(EMBEDDED_NOTIFICATIONS_MESSAGE, true, 8000);
+                return;
+            }
             if (Notification.permission === 'denied') {
                 showNotification('Notifications are blocked. Please enable them in site settings.', true, 8000);
                 return;
