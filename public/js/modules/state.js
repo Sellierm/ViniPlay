@@ -38,7 +38,7 @@ export const guideState = {
         storeLogosInternally: true, // Default to true (store and serve channel logos from /data/logos)
         smartLogoMatching: true, // Default to true (match missing logos by normalized name / TVG-ID)
         // Default timezone offset based on browser's timezone (will be overridden by server settings)
-        timezoneOffset: Math.round(-(new Date().getTimezoneOffset() / 60)),
+        timezoneOffset: 'auto', // 'auto' = device time zone (DST-aware), or a fixed number of hours
     }, // This will hold both GLOBAL and USER settings, merged.
     guideDurationHours: 48,
     hourWidthPixels: window.innerWidth < 768 ? 200 : 300,

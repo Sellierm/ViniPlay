@@ -1394,7 +1394,7 @@ const switchGroupFilterTab = (type) => {
  * Populates the timezone selector dropdown.
  */
 export const populateTimezoneSelector = () => {
-    UIElements.timezoneOffsetSelect.innerHTML = '';
+    UIElements.timezoneOffsetSelect.innerHTML = '<option value="auto">Auto (device time zone, follows DST)</option>';
     for (let i = 14; i >= -12; i--) {
         UIElements.timezoneOffsetSelect.innerHTML += `<option value="${i}">UTC${i >= 0 ? '+' : ''}${i}:00</option>`;
     }
@@ -1459,15 +1459,19 @@ export const updateUIFromSettings = async () => {
     // so that initial guide rendering does not race with /api/hardware and render in UTC+0.
     const timezoneSetFlag = localStorage.getItem('vini_timezone_auto_set');
     const browserOffset = Math.round(-(new Date().getTimezoneOffset() / 60));
-    if (!timezoneSetFlag) {
-        settings.timezoneOffset = browserOffset;
-        console.log(`[SETTINGS] First-run timezone detection. Setting to browser offset: ${browserOffset} and saving.`);
+    if (settings.timezoneOffset === 'auto') {
+        // Follows the device time zone (DST-aware), see getEffectiveTimezoneOffset().
+        if (!timezoneSetFlag) localStorage.setItem('vini_timezone_auto_set', 'true');
+    } else if (!timezoneSetFlag && (settings.timezoneOffset === undefined || settings.timezoneOffset === null)) {
+        // First run with no server value: use automatic mode, which also follows DST changes.
+        settings.timezoneOffset = 'auto';
+        console.log(`[SETTINGS] First-run timezone detection. Using automatic device time zone (currently UTC${browserOffset >= 0 ? '+' : ''}${browserOffset}).`);
         if (appState.currentUser?.isAdmin) {
-            saveGlobalSetting({ timezoneOffset: browserOffset });
+            saveGlobalSetting({ timezoneOffset: 'auto' });
         }
         localStorage.setItem('vini_timezone_auto_set', 'true');
     } else if (settings.timezoneOffset === undefined || settings.timezoneOffset === null || Number.isNaN(Number(settings.timezoneOffset))) {
-        settings.timezoneOffset = browserOffset;
+        settings.timezoneOffset = 'auto';
     } else {
         settings.timezoneOffset = Number(settings.timezoneOffset);
     }
@@ -2723,7 +2727,7 @@ export function setupSettingsEventListeners() {
     UIElements.epgSourcesTbody.addEventListener('click', (e) => handleSourceTableClick(e, 'epg'));
 
     // --- General Settings Inputs ---
-    UIElements.timezoneOffsetSelect.addEventListener('change', (e) => saveSettingAndNotify(saveGlobalSetting, { timezoneOffset: parseInt(e.target.value, 10) }));
+    UIElements.timezoneOffsetSelect.addEventListener('change', (e) => saveSettingAndNotify(saveGlobalSetting, { timezoneOffset: e.target.value === 'auto' ? 'auto' : parseInt(e.target.value, 10) }));
     UIElements.searchScopeSelect.addEventListener('change', (e) => saveSettingAndNotify(saveGlobalSetting, { searchScope: e.target.value }));
     UIElements.playerLogLevelSelect.addEventListener('change', (e) => saveSettingAndNotify(saveGlobalSetting, { playerLogLevel: e.target.value }));
     UIElements.dvrLogLevelSelect.addEventListener('change', (e) => saveSettingAndNotify(saveGlobalSetting, { dvrLogLevel: e.target.value }));

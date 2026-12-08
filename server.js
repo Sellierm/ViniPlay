@@ -2788,7 +2788,13 @@ const parseEpgTime = (timeStr, offsetHours = 0) => {
         date.setUTCMinutes(date.getUTCMinutes() - epgOffsetMinutes);
     } else {
         date = new Date(Date.UTC(year, parseInt(month, 10) - 1, day, hours, minutes, seconds));
-        date.setUTCHours(date.getUTCHours() - offsetHours);
+        if (offsetHours === 'auto') {
+            // No zone in the EPG and automatic mode: interpret the time in the server's time zone (TZ env),
+            // using the offset in force at that date so daylight saving time changes are respected.
+            date.setUTCMinutes(date.getUTCMinutes() + date.getTimezoneOffset());
+        } else {
+            date.setUTCHours(date.getUTCHours() - (Number(offsetHours) || 0));
+        }
     }
     return date;
 };
@@ -2829,6 +2835,7 @@ async function processAndMergeSources(req) {
         }
         // ---
 
+        let staleFallbackReason = null;
         try {
             let content = '';
             let sourcePathForLog = source.path;
@@ -2848,9 +2855,20 @@ async function processAndMergeSources(req) {
                 }
             } else if (source.type === 'url') {
                 sendProcessingStatus(req, ` -> Fetching content from URL...`, 'info');
-                content = await fetchUrlContent(source.path);
-                // Save raw content to cache (URL) ---
                 try {
+                    content = await fetchUrlContent(source.path);
+                } catch (fetchError) {
+                    // Keep the channel list alive when the provider is temporarily unreachable
+                    // (e.g. container started before its upstream): reuse the last downloaded copy.
+                    const fallbackPath = path.join(RAW_CACHE_DIR, `raw_${source.id}.m3u_cache`);
+                    if (!fs.existsSync(fallbackPath)) throw fetchError;
+                    content = fs.readFileSync(fallbackPath, 'utf-8');
+                    staleFallbackReason = fetchError.message;
+                    console.warn(`[M3U] Fetch failed for "${source.name}" (${fetchError.message}). Using last downloaded copy.`);
+                    sendProcessingStatus(req, ` -> Warning: download failed (${fetchError.message}). Using the last downloaded copy.`, 'error');
+                }
+                // Save raw content to cache (URL) ---
+                if (!staleFallbackReason) try {
                     // Define cache path (ensure it's unique per source)
                     const cacheFileName = `raw_${source.id}.m3u_cache`; // Use a distinct extension
                     const cacheFilePath = path.join(RAW_CACHE_DIR, cacheFileName);
@@ -3042,6 +3060,10 @@ async function processAndMergeSources(req) {
 
             source.status = 'Success';
             source.statusMessage = `Processed ${liveStreamCount} Live channels.`;
+            if (staleFallbackReason) {
+                source.status = 'Warning';
+                source.statusMessage = `Download failed (${staleFallbackReason.substring(0, 80)}). Using last downloaded copy: ${liveStreamCount} Live channels.`;
+            }
             console.log(`[M3U] Source "${source.name}" processed successfully from ${sourcePathForLog}.`);
             sendProcessingStatus(req, ` -> Processed ${liveStreamCount} Live channels from "${source.name}".`, 'info');
 
@@ -3067,7 +3089,7 @@ async function processAndMergeSources(req) {
 
     // --- EPG Processing (now filtered) ---
     const mergedProgramData = {};
-    const timezoneOffset = settings.timezoneOffset || 0;
+    const timezoneOffset = settings.timezoneOffset === 'auto' ? 'auto' : (Number(settings.timezoneOffset) || 0);
 
     if (activeEpgSources.length === 0) {
         console.log('[PROCESS] No active EPG sources found.');
@@ -3077,6 +3099,7 @@ async function processAndMergeSources(req) {
     for (const source of activeEpgSources) {
         console.log(`[EPG] Processing source: "${source.name}" (ID: ${source.id}, Type: ${source.type}, Path: ${source.path})`);
         sendProcessingStatus(req, `Processing EPG source: "${source.name}"...`, 'info');
+        let epgStaleFallbackReason = null;
         try {
             let xmlString = '';
             let epgFilePath = path.join(SOURCES_DIR, `epg_${source.id}.xml`);
@@ -3094,17 +3117,26 @@ async function processAndMergeSources(req) {
             } else if (source.type === 'url') {
                 sendProcessingStatus(req, ` -> Fetching content from URL...`, 'info');
 
-                // Use a different function to fetch raw buffer for compressed files
-                if (source.path.endsWith('.gz')) {
-                    const buffer = await fetchUrlContent(source.path, source.fetchOptions || {}, true); // Fetch as buffer
-                    xmlString = zlib.gunzipSync(buffer).toString('utf-8');
-                    sendProcessingStatus(req, ` -> Successfully fetched and decompressed EPG content.`, 'info');
-                } else {
-                    xmlString = await fetchUrlContent(source.path, source.fetchOptions || {});
-                    sendProcessingStatus(req, ` -> Successfully fetched EPG content.`, 'info');
+                try {
+                    // Use a different function to fetch raw buffer for compressed files
+                    if (source.path.endsWith('.gz')) {
+                        const buffer = await fetchUrlContent(source.path, source.fetchOptions || {}, true); // Fetch as buffer
+                        xmlString = zlib.gunzipSync(buffer).toString('utf-8');
+                        sendProcessingStatus(req, ` -> Successfully fetched and decompressed EPG content.`, 'info');
+                    } else {
+                        xmlString = await fetchUrlContent(source.path, source.fetchOptions || {});
+                        sendProcessingStatus(req, ` -> Successfully fetched EPG content.`, 'info');
+                    }
+                } catch (fetchError) {
+                    // Keep the guide populated when the EPG provider is temporarily unreachable.
+                    if (!fs.existsSync(epgFilePath)) throw fetchError;
+                    xmlString = fs.readFileSync(epgFilePath, 'utf-8');
+                    epgStaleFallbackReason = fetchError.message;
+                    console.warn(`[EPG] Fetch failed for "${source.name}" (${fetchError.message}). Using last downloaded copy.`);
+                    sendProcessingStatus(req, ` -> Warning: download failed (${fetchError.message}). Using the last downloaded EPG.`, 'error');
                 }
 
-                try {
+                if (!epgStaleFallbackReason) try {
                     fs.writeFileSync(epgFilePath, xmlString);
                     console.log(`[EPG] Downloaded EPG for "${source.name}" saved to ${epgFilePath}.`);
                 } catch (writeErr) {
@@ -3183,6 +3215,10 @@ async function processAndMergeSources(req) {
             if (!source.isXcEpg) {
                 source.status = 'Success';
                 source.statusMessage = `Processed ${programCount} programs, added ${epgAddedCount} to live guide.`;
+                if (epgStaleFallbackReason) {
+                    source.status = 'Warning';
+                    source.statusMessage = `Download failed (${epgStaleFallbackReason.substring(0, 80)}). Using last downloaded EPG: ${programCount} programs.`;
+                }
                 console.log(`[EPG] Source "${source.name}" processed successfully from ${source.path}.`);
             }
             sendProcessingStatus(req, ` -> Processed ${programCount} programs, added ${epgAddedCount} to live guide from "${source.name}".`, 'info');

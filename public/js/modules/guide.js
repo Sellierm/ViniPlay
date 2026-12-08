@@ -85,7 +85,7 @@ export function openProgramDetails(progItem) {
     if (detailsTitle) detailsTitle.textContent = programData.title;
     const progStart = new Date(programData.start);
     const progStop = new Date(programData.stop);
-    const offset = guideState.settings.timezoneOffset || 0;
+    const offset = getEffectiveTimezoneOffset();
     if (detailsTime) detailsTime.textContent = `${formatTimeWithOffset(progStart, offset)} - ${formatTimeWithOffset(progStop, offset)}`;
     if (detailsDesc) detailsDesc.textContent = programData.desc || "No description available.";
 
@@ -312,7 +312,8 @@ const getEpgDateRange = () => {
  */
 export const getEffectiveTimezoneOffset = () => {
     const raw = guideState.settings?.timezoneOffset;
-    if (raw !== undefined && raw !== null && !Number.isNaN(Number(raw))) {
+    // 'auto' (default): follow the device time zone, including daylight saving time changes.
+    if (raw !== undefined && raw !== null && raw !== '' && raw !== 'auto' && !Number.isNaN(Number(raw))) {
         return Number(raw);
     }
     return Math.round(-(new Date().getTimezoneOffset() / 60));
