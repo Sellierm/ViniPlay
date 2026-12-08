@@ -620,9 +620,12 @@ const updateAndScheduleSourceRefreshes = () => {
 
     // Time remaining before the source is due, based on its persisted lastUpdated timestamp
     // (survives restarts) and the last in-memory attempt (avoids retry loops on failing sources).
-    // Sources without their own timestamp (e.g. Xtream EPG) fall back to the global processing timestamp.
-    const getLastUpdated = (source) =>
-        Date.parse(source.lastUpdated || '') || Date.parse(getSettings().sourcesLastUpdated || '') || 0;
+    // Every processing run re-processes all sources, so the global timestamp also counts as a refresh.
+    // Needed for sources that never update their own timestamp (e.g. Xtream EPG).
+    const getLastUpdated = (source) => Math.max(
+        Date.parse(source.lastUpdated || '') || 0,
+        Date.parse(getSettings().sourcesLastUpdated || '') || 0
+    );
 
     const computeDelay = (source, periodMs) => {
         const lastUpdated = getLastUpdated(source);
