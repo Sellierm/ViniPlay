@@ -46,6 +46,13 @@ const app = express();
 const envFlag = (value) => /^(1|true|yes|on)$/i.test(String(value || '').trim());
 const IFRAME_EMBEDDING = envFlag(process.env.IFRAME_EMBEDDING);
 const FRAME_ANCESTORS = (process.env.FRAME_ANCESTORS || '').trim();
+// Jellyfin single sign-on for the embedded view: the Jellyfin page hands its user's access token to the
+// ViniPlay iframe (postMessage), and the server validates it against Jellyfin before opening a session
+// for the ViniPlay account with the same username. Off unless JELLYFIN_SSO_ENABLED=true.
+const JELLYFIN_SSO_ENABLED = envFlag(process.env.JELLYFIN_SSO_ENABLED);
+const JELLYFIN_SSO_URL = (process.env.JELLYFIN_SSO_URL || '').trim().replace(/\/+$/, '');           // server-side, e.g. http://jellyfin:8096
+const JELLYFIN_SSO_ORIGIN = (process.env.JELLYFIN_SSO_ORIGIN || '').trim().replace(/\/+$/, '');     // browser origin of the Jellyfin page
+const JELLYFIN_SSO_AUTO_CREATE = envFlag(process.env.JELLYFIN_SSO_AUTO_CREATE);
 
 if (process.env.TRUST_PROXY !== undefined && process.env.TRUST_PROXY !== '') {
     const raw = process.env.TRUST_PROXY.trim();
@@ -3458,6 +3465,94 @@ app.post('/api/auth/login', (req, res) => {
                 console.warn(`[AUTH_API] Login failed for username "${username}": Incorrect password.`);
                 res.status(401).json({ error: "Invalid username or password." });
             }
+        });
+    });
+});
+
+// --- Jellyfin single sign-on (embedded view) ---
+const jellyfinSsoReady = () => JELLYFIN_SSO_ENABLED && /^https?:\/\//.test(JELLYFIN_SSO_URL) && /^https:\/\/[^/]+$/.test(JELLYFIN_SSO_ORIGIN);
+if (JELLYFIN_SSO_ENABLED && !jellyfinSsoReady()) {
+    console.warn('[AUTH_SSO] JELLYFIN_SSO_ENABLED is set but JELLYFIN_SSO_URL / JELLYFIN_SSO_ORIGIN (https) are missing or invalid: SSO disabled.');
+}
+const ssoAttempts = new Map(); // ip -> [timestamps]
+const SSO_WINDOW_MS = 10 * 60 * 1000, SSO_MAX_ATTEMPTS = 30;
+const ssoRateLimited = (ip) => {
+    const now = Date.now();
+    const list = (ssoAttempts.get(ip) || []).filter(t => now - t < SSO_WINDOW_MS);
+    list.push(now);
+    ssoAttempts.set(ip, list);
+    if (ssoAttempts.size > 5000) ssoAttempts.clear();
+    return list.length > SSO_MAX_ATTEMPTS;
+};
+
+// Public: tells the client whether to ask its parent page for a Jellyfin token, and which origin to trust.
+app.get('/api/auth/sso-config', (req, res) => {
+    res.json({ jellyfin: jellyfinSsoReady() ? { enabled: true, parentOrigin: JELLYFIN_SSO_ORIGIN } : { enabled: false } });
+});
+
+app.post('/api/auth/jellyfin', async (req, res) => {
+    if (!jellyfinSsoReady()) return res.status(404).json({ error: 'Not found.' });
+    if (ssoRateLimited(req.ip)) return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes.' });
+    const token = req.body && typeof req.body.token === 'string' ? req.body.token.trim() : '';
+    if (!/^[A-Za-z0-9-]{16,128}$/.test(token)) return res.status(400).json({ error: 'Invalid token.' });
+
+    // Validate the token with Jellyfin itself (server to server); the token is never stored or logged.
+    let jfUser;
+    try {
+        const r = await fetch(`${JELLYFIN_SSO_URL}/Users/Me`, {
+            headers: { Authorization: `MediaBrowser Token="${token}"`, Accept: 'application/json' },
+            signal: AbortSignal.timeout(5000),
+        });
+        if (r.status === 401 || r.status === 403) return res.status(401).json({ error: 'Jellyfin session is not valid.' });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        jfUser = await r.json();
+    } catch (e) {
+        console.error(`[AUTH_SSO] Could not validate token with Jellyfin: ${e.message}`);
+        return res.status(502).json({ error: 'Could not reach Jellyfin.' });
+    }
+    const jfName = typeof jfUser?.Name === 'string' ? jfUser.Name.trim() : '';
+    if (!jfName) return res.status(401).json({ error: 'Jellyfin session is not valid.' });
+    if (jfUser?.Policy?.IsDisabled) return res.status(403).json({ error: 'This Jellyfin account is disabled.' });
+
+    const openSession = (user) => req.session.regenerate((err) => {
+        if (err) {
+            console.error('[AUTH_SSO] Session regeneration failed:', err.message);
+            return res.status(500).json({ error: 'Authentication error.' });
+        }
+        let allowedTabs = null;
+        if (user.allowed_tabs && user.isAdmin !== 1 && user.id !== 1) {
+            try { const parsed = JSON.parse(user.allowed_tabs); if (Array.isArray(parsed)) allowedTabs = parsed; } catch (e) { }
+        }
+        req.session.userId = user.id;
+        req.session.username = user.username;
+        req.session.isAdmin = user.isAdmin === 1;
+        req.session.canUseDvr = user.canUseDvr === 1;
+        req.session.allowed_tabs = allowedTabs;
+        req.session.authMethod = 'jellyfin';
+        const nowIso = new Date().toISOString();
+        db.run("UPDATE users SET last_login = ?, created_at = COALESCE(created_at, ?) WHERE id = ?", [nowIso, nowIso, user.id], () => { });
+        const csrfToken = ensureCsrfToken(req, res, true);
+        console.log(`[AUTH_SSO] Jellyfin user "${jfName}" signed in as ViniPlay user "${user.username}" (ID: ${user.id}).`);
+        res.json({ success: true, csrfToken, user: { id: user.id, username: user.username, isAdmin: user.isAdmin === 1, canUseDvr: user.canUseDvr === 1, allowed_tabs: allowedTabs } });
+    });
+
+    // Same username, ignoring case and surrounding spaces.
+    db.get("SELECT * FROM users WHERE lower(trim(username)) = lower(?)", [jfName], (err, user) => {
+        if (err) return res.status(500).json({ error: 'Authentication error.' });
+        if (user) return openSession(user);
+        if (!JELLYFIN_SSO_AUTO_CREATE) {
+            console.warn(`[AUTH_SSO] Jellyfin user "${jfName}" has no ViniPlay account (auto-create disabled).`);
+            return res.status(403).json({ error: 'No ViniPlay account matches this Jellyfin user.', code: 'NO_ACCOUNT' });
+        }
+        // Auto-created accounts are never admin and cannot record; the random password is not shown anywhere.
+        bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10, (hashErr, hash) => {
+            if (hashErr) return res.status(500).json({ error: 'Authentication error.' });
+            const nowIso = new Date().toISOString();
+            db.run("INSERT INTO users (username, password, isAdmin, canUseDvr, created_at) VALUES (?, ?, 0, 0, ?)", [jfName, hash, nowIso], function (insErr) {
+                if (insErr) return res.status(500).json({ error: 'Authentication error.' });
+                console.log(`[AUTH_SSO] Created ViniPlay user "${jfName}" (ID: ${this.lastID}) from Jellyfin sign-in.`);
+                db.get("SELECT * FROM users WHERE id = ?", [this.lastID], (e2, created) => created ? openSession(created) : res.status(500).json({ error: 'Authentication error.' }));
+            });
         });
     });
 });

@@ -62,6 +62,8 @@ const FR = {
     'Failed to log out. Please try again.': 'Échec de la déconnexion. Réessayez.', 'Could not log out.': 'Déconnexion impossible.',
     'Administrator privileges required.': 'Droits administrateur requis.',
     'Your session has expired. Please log in again.': 'Votre session a expiré. Reconnectez-vous.',
+    'No ViniPlay account matches this Jellyfin user.': 'Aucun compte ViniPlay ne correspond à cet utilisateur Jellyfin.',
+    'Too many attempts. Please wait a few minutes.': 'Trop de tentatives. Patientez quelques minutes.',
     'Could not verify authentication status. Please check server connection.': 'Impossible de vérifier la connexion. Vérifiez l\'accès au serveur.',
     'User account no longer exists. Please log in again.': 'Ce compte n\'existe plus. Reconnectez-vous.',
 

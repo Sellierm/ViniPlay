@@ -113,6 +113,35 @@ ViniPlay is designed for easy deployment using Docker.
         > ```
         >
         > Add `allow="fullscreen"` (or `allowfullscreen`) on the iframe for native fullscreen; without it the player falls back to filling the iframe.
+
+        > **Jellyfin single sign-on (ViniPlay embedded in a Jellyfin tab):** users already signed in to Jellyfin are signed in to the ViniPlay account with the same username (case and surrounding spaces ignored), without typing a password.
+        >
+        > ```
+        > JELLYFIN_SSO_ENABLED=true
+        > # How the ViniPlay server reaches Jellyfin (server to server):
+        > JELLYFIN_SSO_URL=http://jellyfin:8096
+        > # Browser origin of the Jellyfin page that embeds ViniPlay (https only):
+        > JELLYFIN_SSO_ORIGIN=https://jellyfin.example.com
+        > # Optional: create a regular (non-admin, no DVR) account for Jellyfin users without one. Default: false
+        > # JELLYFIN_SSO_AUTO_CREATE=true
+        > ```
+        >
+        > On the Jellyfin side, add this script with the JavaScript Injector plugin (replace the origin with yours). It answers only the ViniPlay iframe of the page, and only that origin:
+        >
+        > ```js
+        > (function () {
+        >     var VINIPLAY_ORIGIN = 'https://viniplay.example.com';
+        >     window.addEventListener('message', function (e) {
+        >         if (e.origin !== VINIPLAY_ORIGIN || !e.data || e.data.type !== 'viniplay-sso-request') return;
+        >         var frames = document.querySelectorAll('iframe'), ok = false;
+        >         for (var i = 0; i < frames.length; i++) if (frames[i].contentWindow === e.source) ok = true;
+        >         var api = window.ApiClient, token = api && api.accessToken && api.accessToken();
+        >         if (ok && token) e.source.postMessage({ type: 'viniplay-sso-token', token: token }, VINIPLAY_ORIGIN);
+        >     });
+        > })();
+        > ```
+        >
+        > How it works: the iframe asks its parent page for the Jellyfin access token (`postMessage`, restricted to `JELLYFIN_SSO_ORIGIN`); the ViniPlay server validates it by calling Jellyfin's `/Users/Me`, never stores or logs it, and opens a normal session (disabled Jellyfin accounts are refused, attempts are rate-limited). Outside the iframe, and after an explicit logout in the iframe, the usual login form is used.
     
 2.  **Build and Run the Container:**
     

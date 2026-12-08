@@ -444,6 +444,60 @@ const showApp = (user) => {
  * Checks the user's authentication status with the server.
  * Determines whether to show the login, setup, or main app screen.
  */
+// --- Jellyfin single sign-on (embedded view) ---
+const SSO_SKIP_KEY = 'viniplay_sso_skip'; // set on explicit logout so SSO does not log straight back in
+
+const isFramed = () => {
+    try { return window.self !== window.top; } catch (e) { return true; }
+};
+
+/**
+ * When ViniPlay runs inside the Jellyfin page, ask the parent for its user's Jellyfin access token and let
+ * the server validate it. Messages are only sent to, and accepted from, the origin configured on the server,
+ * and only from the parent window. Resolves to { user, csrfToken } on success, { error } or null otherwise.
+ */
+async function tryJellyfinSso() {
+    if (!isFramed()) return null;
+    try { if (sessionStorage.getItem(SSO_SKIP_KEY)) return null; } catch (e) { /* storage blocked */ }
+    let parentOrigin;
+    try {
+        const cfg = await (await fetch('/api/auth/sso-config')).json();
+        if (!cfg?.jellyfin?.enabled) return null;
+        parentOrigin = cfg.jellyfin.parentOrigin;
+    } catch (e) {
+        return null;
+    }
+    const token = await new Promise((resolve) => {
+        const onMessage = (e) => {
+            if (e.origin !== parentOrigin || e.source !== window.parent) return;
+            if (!e.data || e.data.type !== 'viniplay-sso-token') return;
+            cleanup();
+            resolve(typeof e.data.token === 'string' ? e.data.token : null);
+        };
+        const timer = setTimeout(() => { cleanup(); resolve(null); }, 3000);
+        const cleanup = () => { clearTimeout(timer); window.removeEventListener('message', onMessage); };
+        window.addEventListener('message', onMessage);
+        window.parent.postMessage({ type: 'viniplay-sso-request' }, parentOrigin);
+    });
+    if (!token) {
+        console.log('[AUTH_SSO] No Jellyfin token received from the parent page.');
+        return null;
+    }
+    try {
+        const res = await fetch('/api/auth/jellyfin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.user) return data;
+        console.warn(`[AUTH_SSO] Jellyfin sign-in refused: ${data.error || res.status}`);
+        return { error: data.code === 'NO_ACCOUNT' ? data.error : null };
+    } catch (e) {
+        return null;
+    }
+}
+
 export async function checkAuthStatus() {
     console.log('[AUTH] Starting authentication status check...');
     // We only need a few elements for the initial check
@@ -476,8 +530,15 @@ export async function checkAuthStatus() {
                 console.log('[AUTH] App needs initial admin setup. Showing setup screen.');
                 showSetupScreen();
             } else {
-                console.log('[AUTH] App does not need setup. Showing login screen.');
-                showLoginScreen();
+                const sso = await tryJellyfinSso();
+                if (sso && sso.user) {
+                    if (sso.csrfToken) setCsrfToken(sso.csrfToken);
+                    console.log('[AUTH] Signed in with the Jellyfin session.');
+                    showApp(sso.user);
+                } else {
+                    console.log('[AUTH] App does not need setup. Showing login screen.');
+                    showLoginScreen(sso && sso.error ? sso.error : null);
+                }
             }
         }
     } catch (e) {
@@ -525,6 +586,7 @@ export function setupAuthEventListeners() {
 
             if (res.ok) {
                 if (data.csrfToken) setCsrfToken(data.csrfToken);
+                try { sessionStorage.removeItem(SSO_SKIP_KEY); } catch (e) { /* ignore */ }
                 console.log('[AUTH_EVENT] Login successful.');
                 showApp(data.user);
             } else {
@@ -582,6 +644,7 @@ export function setupAuthEventListeners() {
                 console.warn(`[AUTH_EVENT] Logout API returned non-OK status: ${res.status}`);
             }
             setCsrfToken(null);
+            try { sessionStorage.setItem(SSO_SKIP_KEY, '1'); } catch (e) { /* ignore */ }
             console.log('[AUTH_EVENT] Logout request sent. Reloading window.');
             window.location.reload(); // Full reload to clear client state
         } catch (error) {
