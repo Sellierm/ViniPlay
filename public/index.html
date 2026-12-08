@@ -363,6 +363,28 @@
             text-transform: uppercase;
         }
 
+        /* The username is shown only on wide screens (auth.js removes 'hidden' after login, so use an id rule) */
+        #user-display {
+            display: none;
+        }
+
+        @media (min-width: 1536px) {
+            #user-display {
+                display: block;
+            }
+        }
+
+        /* Embedded (iframe, e.g. Jellyfin tab): tighter vertical spacing to leave more room for the guide */
+        html.vp-embedded #main-header {
+            padding-top: 0.375rem;
+            padding-bottom: 0.375rem;
+        }
+
+        html.vp-embedded #unified-guide-header {
+            padding-top: 0.375rem;
+            padding-bottom: 0.375rem;
+        }
+
         .theme-start-label {
             display: block;
             font-size: 0.6rem;
@@ -1717,35 +1739,35 @@
         <div id="broadcast-banner-container"></div>
 
         <header id="main-header"
-            class="bg-gray-800 text-white p-4 shadow-md flex-shrink-0 flex items-center justify-between">
+            class="bg-gray-800 text-white px-3 py-2 xl:px-4 xl:py-3 shadow-md flex-shrink-0 flex items-center justify-between gap-2">
             <div class="flex items-center gap-3">
                 <button id="mobile-menu-toggle"
                     class="lg:hidden text-gray-300 hover:text-white p-2 rounded-md transition-colors">
                     <span data-icon="menu"></span>
                 </button>
                 <img src="/viniplay.png" alt="VINI PLAY Logo" class="h-8 w-8">
-                <h1 class="text-xl sm:text-2xl font-bold">VINI PLAY</h1>
+                <h1 class="text-xl sm:text-2xl font-bold whitespace-nowrap lg:hidden xl:block">VINI PLAY</h1>
             </div>
-            <div class="flex items-center gap-4">
-                <span id="user-display" class="text-sm text-gray-400 hidden sm:block"></span>
-                <div class="hidden lg:flex gap-2">
+            <div class="flex items-center gap-2 xl:gap-3 min-w-0">
+                <span id="user-display" class="text-sm text-gray-400 hidden 2xl:block whitespace-nowrap"></span>
+                <div class="hidden lg:flex gap-1 xl:gap-2">
                     <button id="tab-guide"
-                        class="tab-button text-sm sm:text-base font-medium py-2 px-4 text-gray-300 hover:bg-gray-700 active rounded-md transition-colors">TV
+                        class="tab-button whitespace-nowrap text-sm xl:text-base font-medium py-2 px-3 xl:px-4 text-gray-300 hover:bg-gray-700 active rounded-md transition-colors">TV
                         Guide</button>
                     <button id="tab-multiview"
-                        class="tab-button text-sm sm:text-base font-medium py-2 px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Multi-View</button>
+                        class="tab-button whitespace-nowrap text-sm xl:text-base font-medium py-2 px-3 xl:px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Multi-View</button>
                     <button id="tab-player"
-                        class="tab-button text-sm sm:text-base font-medium py-2 px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Player</button>
+                        class="tab-button whitespace-nowrap text-sm xl:text-base font-medium py-2 px-3 xl:px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Player</button>
                     <button id="tab-dvr"
-                        class="tab-button text-sm sm:text-base font-medium py-2 px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">DVR</button>
+                        class="tab-button whitespace-nowrap text-sm xl:text-base font-medium py-2 px-3 xl:px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">DVR</button>
                     <button id="tab-vod"
-                        class="tab-button text-sm sm:text-base font-medium py-2 px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">VODs</button>
+                        class="tab-button whitespace-nowrap text-sm xl:text-base font-medium py-2 px-3 xl:px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">VODs</button>
                     <button id="tab-activity"
-                        class="tab-button hidden text-sm sm:text-base font-medium py-2 px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Activity</button>
+                        class="tab-button hidden whitespace-nowrap text-sm xl:text-base font-medium py-2 px-3 xl:px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Activity</button>
                     <button id="tab-notifications"
-                        class="tab-button text-sm sm:text-base font-medium py-2 px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Notifications</button>
+                        class="tab-button whitespace-nowrap text-sm xl:text-base font-medium py-2 px-3 xl:px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Notifications</button>
                     <button id="tab-settings"
-                        class="tab-button text-sm sm:text-base font-medium py-2 px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Settings</button>
+                        class="tab-button whitespace-nowrap text-sm xl:text-base font-medium py-2 px-3 xl:px-4 text-gray-300 hover:bg-gray-700 rounded-md transition-colors">Settings</button>
                 </div>
                 <select id="language-select" data-no-i18n aria-label="Language / Langue" title="Language / Langue"
                     class="text-sm bg-gray-700 hover:bg-gray-600 border border-gray-600 text-gray-200 rounded-md py-2 px-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -1759,10 +1781,10 @@
                     <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
                     </svg>
-                    <span class="hidden sm:inline">Open in browser</span>
+                    <span class="hidden 2xl:inline whitespace-nowrap">Open in browser</span>
                 </a>
                 <button id="logout-btn"
-                    class="text-sm bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-3 rounded-md transition-colors">Logout</button>
+                    class="hidden lg:block whitespace-nowrap text-sm bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-3 rounded-md transition-colors">Logout</button>
             </div>
         </header>
 
@@ -1803,7 +1825,7 @@
                     </div>
 
                     <div
-                        class="col-span-2 relative w-full sm:w-auto grid grid-cols-1 sm:flex sm:items-center sm:justify-end gap-2 filter-search-controls">
+                        class="col-span-2 relative w-full sm:w-auto grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 filter-search-controls">
                         <!-- Channel Sort -->
                         <div id="guide-sort-container" class="relative">
                             <select id="guide-sort-select" title="Sort channels" aria-label="Sort channels"
@@ -1889,7 +1911,7 @@
                         </div>
 
                         <input type="search" id="search-input" placeholder="Search..."
-                            class="bg-gray-700 border border-gray-600 rounded-md px-3 py-2 text-sm text-white focus:ring-blue-500 focus:border-blue-500 sm:w-48">
+                            class="col-span-2 sm:col-span-1 w-full bg-gray-700 border border-gray-600 rounded-md px-3 py-2 text-sm text-white focus:ring-blue-500 focus:border-blue-500 sm:w-48">
                     </div>
                 </div>
                 <div id="search-results-container"

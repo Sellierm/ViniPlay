@@ -743,7 +743,9 @@ const setupOpenInBrowserButton = () => {
     let framed;
     try { framed = window.self !== window.top; } catch (e) { framed = true; }
     const btn = document.getElementById('open-in-browser-btn');
-    if (!framed || !btn) return;
+    if (!framed) return;
+    document.documentElement.classList.add('vp-embedded');
+    if (!btn) return;
     btn.classList.remove('hidden');
     btn.classList.add('flex');
     // Keep the link pointing at the current page (tab/hash) so the new tab opens where the user is.
