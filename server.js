@@ -54,6 +54,13 @@ const JELLYFIN_SSO_URL = (process.env.JELLYFIN_SSO_URL || '').trim().replace(/\/
 const JELLYFIN_SSO_ORIGIN = (process.env.JELLYFIN_SSO_ORIGIN || '').trim().replace(/\/+$/, '');     // browser origin of the Jellyfin page
 const JELLYFIN_SSO_AUTO_CREATE = envFlag(process.env.JELLYFIN_SSO_AUTO_CREATE);
 const JELLYFIN_SSO_AUTO_CREATE_DVR = envFlag(process.env.JELLYFIN_SSO_AUTO_CREATE_DVR); // auto-created accounts may record
+// Optional explicit mapping when names differ: "jellyfinName:viniplayName,other:another" (case-insensitive).
+const JELLYFIN_SSO_USER_MAP = new Map(
+    (process.env.JELLYFIN_SSO_USER_MAP || '').split(',')
+        .map(pair => pair.split(':').map(x => x.trim()))
+        .filter(pair => pair.length === 2 && pair[0] && pair[1])
+        .map(([jf, vp]) => [jf.toLowerCase(), vp])
+);
 
 if (process.env.TRUST_PROXY !== undefined && process.env.TRUST_PROXY !== '') {
     const raw = process.env.TRUST_PROXY.trim();
@@ -3537,10 +3544,16 @@ app.post('/api/auth/jellyfin', async (req, res) => {
         res.json({ success: true, csrfToken, user: { id: user.id, username: user.username, isAdmin: user.isAdmin === 1, canUseDvr: user.canUseDvr === 1, allowed_tabs: allowedTabs } });
     });
 
-    // Same username, ignoring case and surrounding spaces.
-    db.get("SELECT * FROM users WHERE lower(trim(username)) = lower(?)", [jfName], (err, user) => {
+    // Mapped username if configured, else the same username, ignoring case and surrounding spaces.
+    const mappedName = JELLYFIN_SSO_USER_MAP.get(jfName.toLowerCase());
+    db.get("SELECT * FROM users WHERE lower(trim(username)) = lower(trim(?))", [mappedName || jfName], (err, user) => {
         if (err) return res.status(500).json({ error: 'Authentication error.' });
         if (user) return openSession(user);
+        if (mappedName) {
+            // An explicit mapping never falls back to creating an account.
+            console.warn(`[AUTH_SSO] Jellyfin user "${jfName}" is mapped to ViniPlay user "${mappedName}", which does not exist.`);
+            return res.status(403).json({ error: 'No ViniPlay account matches this Jellyfin user.', code: 'NO_ACCOUNT' });
+        }
         if (!JELLYFIN_SSO_AUTO_CREATE) {
             console.warn(`[AUTH_SSO] Jellyfin user "${jfName}" has no ViniPlay account (auto-create disabled).`);
             return res.status(403).json({ error: 'No ViniPlay account matches this Jellyfin user.', code: 'NO_ACCOUNT' });

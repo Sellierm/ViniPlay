@@ -126,6 +126,8 @@ ViniPlay is designed for easy deployment using Docker.
         > # JELLYFIN_SSO_AUTO_CREATE=true
         > # Optional: let those auto-created accounts use the recorder (DVR). Default: false
         > # JELLYFIN_SSO_AUTO_CREATE_DVR=true
+        > # Optional: map Jellyfin users to ViniPlay accounts with another name (jellyfin:viniplay, comma-separated)
+        > # JELLYFIN_SSO_USER_MAP=admin:alice,bob:robert
         > ```
         >
         > On the Jellyfin side, add this script with the JavaScript Injector plugin (replace the origin with yours). It answers only the ViniPlay iframe of the page, and only that origin:
