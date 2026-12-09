@@ -1717,7 +1717,21 @@ function writeToLogFile(message) {
 }
 
 /**
- * Initializes the log system by overriding console methods.
+ * Masks provider credentials in a log line: Xtream Codes paths
+ * (/live/USER/PASS/123.ts and the short /USER/PASS/123 form), credential
+ * query parameters and user:pass@ in URLs.
+ */
+function redactSecrets(text) {
+    return String(text)
+        .replace(/(\w+:\/\/)[^\/\s:@]+:[^\/\s@]+@/g, '$1***:***@')
+        .replace(/([?&](?:username|password|user|pass|token|api_key|apikey)=)[^&\s"']+/gi, '$1***')
+        .replace(/(\/(?:live|movie|series|timeshift)\/)[^\/\s]+\/[^\/\s]+\//gi, '$1***/***/')
+        .replace(/(https?:\/\/[^\/\s]+\/)(?!(?:live|movie|series|timeshift)\/)[^\/\s?]+\/[^\/\s?]+\/(\d+(?:\.\w+)?)(?=[\s"'?:,)]|$)/gi, '$1***/***/$2');
+}
+
+/**
+ * Initializes the log system by overriding console methods. Every line is
+ * passed through redactSecrets before it reaches stdout or the log files.
  */
 function initializeLogSystem() {
     const originalLog = console.log;
@@ -1729,29 +1743,31 @@ function initializeLogSystem() {
     console.error.__original = originalError;
     console.warn.__original = originalWarn;
 
-    console.log = function (...args) {
-        const message = args.map(arg =>
-            typeof arg === 'object' ? JSON.stringify(arg) : String(arg)
-        ).join(' ');
-        originalLog.apply(console, args);
-        writeToLogFile(`[LOG] ${new Date().toISOString()} ${message}`);
+    const redactArg = (arg) => {
+        if (typeof arg === 'string') return redactSecrets(arg);
+        if (arg instanceof Error) return redactSecrets(arg.stack || arg.message);
+        if (arg && typeof arg === 'object') {
+            try {
+                const json = JSON.stringify(arg);
+                const clean = redactSecrets(json);
+                return clean === json ? arg : clean;
+            } catch (e) { return arg; }
+        }
+        return arg;
     };
 
-    console.error = function (...args) {
-        const message = args.map(arg =>
+    const wrap = (original, level) => function (...args) {
+        const safeArgs = args.map(redactArg);
+        const message = safeArgs.map(arg =>
             typeof arg === 'object' ? JSON.stringify(arg) : String(arg)
         ).join(' ');
-        originalError.apply(console, args);
-        writeToLogFile(`[ERROR] ${new Date().toISOString()} ${message}`);
+        original.apply(console, safeArgs);
+        writeToLogFile(`[${level}] ${new Date().toISOString()} ${message}`);
     };
 
-    console.warn = function (...args) {
-        const message = args.map(arg =>
-            typeof arg === 'object' ? JSON.stringify(arg) : String(arg)
-        ).join(' ');
-        originalWarn.apply(console, args);
-        writeToLogFile(`[WARN] ${new Date().toISOString()} ${message}`);
-    };
+    console.log = wrap(originalLog, 'LOG');
+    console.error = wrap(originalError, 'ERROR');
+    console.warn = wrap(originalWarn, 'WARN');
 
     // Refresh settings cache initially
     refreshLogSettings();
@@ -6092,7 +6108,14 @@ app.get('/stream', allowLocalOrAuth, async (req, res) => {
     }
     ffmpeg.stdout.pipe(res);
 
-    ffmpeg.stderr.on('data', (data) => console.error(`[FFMPEG_ERROR] Stream: ${streamKey} - ${data.toString().trim()}`));
+    ffmpeg.stderr.on('data', (data) => {
+        const text = data.toString().trim();
+        if (!text) return;
+        // Profiles usually run ffmpeg with -loglevel warning: lines tagged [warning] are not failures.
+        const onlyWarnings = text.split('\n').every(line => /\[(warning|info|verbose)\]/i.test(line));
+        if (onlyWarnings) console.warn(`[FFMPEG] Stream: ${streamKey} - ${text}`);
+        else console.error(`[FFMPEG_ERROR] Stream: ${streamKey} - ${text}`);
+    });
 
     const cleanupOnExit = () => {
         const info = activeStreamProcesses.get(streamKey);
