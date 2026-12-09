@@ -1758,26 +1758,10 @@ export const renderUserTableRows = () => {
                    ${user.canUseDvr ? '<span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded-md bg-blue-950/80 text-blue-300 border border-blue-700/50" title="Can schedule & record DVR">DVR Rec</span>' : ''}
                </div>`;
 
-        // Password cell
-        const hasPlainPassword = Boolean(user.password_plain);
-        const passwordCellHtml = hasPlainPassword
-            ? `<div class="flex items-center gap-1.5">
-                   <span class="user-pwd-mask font-mono text-xs text-gray-400 tracking-widest select-all" data-plain="${escapeHtmlAttr(user.password_plain)}" data-shown="false">••••••••</span>
-                   <button type="button" class="toggle-user-pwd-btn p-1 text-gray-400 hover:text-white rounded-md hover:bg-gray-700/60 transition-colors" title="Show / Hide Password">
-                       <svg class="w-4 h-4 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
-                       </svg>
-                   </button>
-                   <button type="button" class="copy-user-pwd-btn p-1 text-gray-400 hover:text-blue-400 rounded-md hover:bg-gray-700/60 transition-colors" data-plain="${escapeHtmlAttr(user.password_plain)}" data-username="${escapeHtmlAttr(user.username)}" title="Copy Password">
-                       <svg class="w-3.5 h-3.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
-                       </svg>
-                   </button>
-               </div>`
-            : `<div class="flex items-center gap-1.5">
+        // Password cell: passwords are stored hashed only, so they can be reset but never shown.
+        const passwordCellHtml = `<div class="flex items-center gap-1.5">
                    <span class="font-mono text-xs text-gray-500 tracking-widest">••••••••</span>
-                   <button type="button" class="edit-user-btn text-[11px] text-blue-400 hover:text-blue-300 underline" title="Log in as this user or set a password in Edit to make it viewable">Set/Cache</button>
+                   <button type="button" class="edit-user-btn text-[11px] text-blue-400 hover:text-blue-300 underline" title="Set a new password">Reset</button>
                </div>`;
 
         // Visible Tabs cell
@@ -1873,7 +1857,7 @@ const openUserEditor = (user = null) => {
     UIElements.userEditorId.value = user ? user.id : '';
     UIElements.userEditorUsername.value = user ? user.username : '';
 
-    // Password setup: pre-fill stored password_plain if editing an existing user so admin can view or edit it
+    // Password setup: passwords are never sent back by the server; blank keeps the current one
     const pwdInput = UIElements.userEditorPassword;
     const pwdStatus = document.getElementById('user-editor-password-status');
     const pwdHint = document.getElementById('user-editor-password-hint');
@@ -1881,16 +1865,14 @@ const openUserEditor = (user = null) => {
         pwdInput.type = 'password';
         pwdInput.required = !user;
         if (user) {
-            pwdInput.value = user.password_plain || '';
-            pwdInput.placeholder = user.password_plain ? 'Enter password...' : 'Leave blank to keep current password';
+            pwdInput.value = '';
+            pwdInput.placeholder = 'Leave blank to keep current password';
             if (pwdStatus) {
-                pwdStatus.textContent = user.password_plain ? 'Stored (click eye to reveal)' : 'Not cached yet';
-                pwdStatus.className = user.password_plain ? 'text-[11px] text-emerald-400' : 'text-[11px] text-gray-500';
+                pwdStatus.textContent = 'Hidden';
+                pwdStatus.className = 'text-[11px] text-gray-500';
             }
             if (pwdHint) {
-                pwdHint.textContent = user.password_plain
-                    ? 'Click the eye icon to view the current password, or type a new one to change it.'
-                    : 'Leave blank to keep current password, or type a new password to update and cache it.';
+                pwdHint.textContent = 'Passwords are stored encrypted and cannot be shown. Leave blank to keep it, or type or generate a new one (copy it before saving).';
             }
         } else {
             pwdInput.value = '';
@@ -3123,37 +3105,6 @@ export function setupSettingsEventListeners() {
         const row = btn.closest('tr');
         if (!row) return;
         const userId = row.dataset.userId;
-
-        // 1. Toggle Password Visibility in Table Row
-        if (btn.classList.contains('toggle-user-pwd-btn')) {
-            const maskEl = row.querySelector('.user-pwd-mask');
-            if (!maskEl) return;
-            const isShown = maskEl.dataset.shown === 'true';
-            if (isShown) {
-                maskEl.textContent = '••••••••';
-                maskEl.dataset.shown = 'false';
-                maskEl.className = 'user-pwd-mask font-mono text-xs text-gray-400 tracking-widest select-all';
-            } else {
-                maskEl.textContent = maskEl.dataset.plain || '';
-                maskEl.dataset.shown = 'true';
-                maskEl.className = 'user-pwd-mask font-mono text-xs text-emerald-300 font-semibold select-all';
-            }
-            return;
-        }
-
-        // 2. Copy Password from Table Row
-        if (btn.classList.contains('copy-user-pwd-btn')) {
-            const plain = btn.dataset.plain || '';
-            const uname = btn.dataset.username || 'user';
-            if (!plain) return;
-            try {
-                await navigator.clipboard.writeText(plain);
-                showNotification(`Copied password for "${uname}"`);
-            } catch (err) {
-                showNotification('Failed to copy password.', true);
-            }
-            return;
-        }
 
         // 3. Edit User
         if (btn.classList.contains('edit-user-btn')) {

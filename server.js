@@ -217,7 +217,12 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
                 } else {
                     db.run("ALTER TABLE users ADD COLUMN canUseDvr INTEGER DEFAULT 0", () => { });
                     db.run("ALTER TABLE users ADD COLUMN allowed_sources TEXT", () => { });
-                    db.run("ALTER TABLE users ADD COLUMN password_plain TEXT", () => { });
+                    db.run("ALTER TABLE users ADD COLUMN password_plain TEXT", () => {
+                        // Plaintext passwords are no longer kept: wipe any copy stored by earlier versions.
+                        db.run("UPDATE users SET password_plain = NULL WHERE password_plain IS NOT NULL", function () {
+                            if (this && this.changes) console.log(`[DB] Removed ${this.changes} stored plaintext password(s).`);
+                        });
+                    });
                     db.run("ALTER TABLE users ADD COLUMN allowed_tabs TEXT", () => { });
                     db.run("ALTER TABLE users ADD COLUMN created_at TEXT", () => {
                         db.run("UPDATE users SET created_at = datetime('now') WHERE created_at IS NULL", () => { });
@@ -3409,7 +3414,7 @@ app.post('/api/auth/setup-admin', (req, res) => {
                 return res.status(500).json({ error: 'Error hashing password.' });
             }
             const nowIso = new Date().toISOString();
-            db.run("INSERT INTO users (username, password, password_plain, isAdmin, canUseDvr, created_at, last_login) VALUES (?, ?, ?, 1, 1, ?, ?)", [username, hash, password, nowIso, nowIso], function (err) {
+            db.run("INSERT INTO users (username, password, isAdmin, canUseDvr, created_at, last_login) VALUES (?, ?, 1, 1, ?, ?)", [username, hash, nowIso, nowIso], function (err) {
                 if (err) {
                     console.error('[AUTH_API] Error inserting admin user:', err.message);
                     return res.status(500).json({ error: err.message });
@@ -3447,7 +3452,7 @@ app.post('/api/auth/login', (req, res) => {
             }
             if (result) {
                 const nowIso = new Date().toISOString();
-                db.run("UPDATE users SET last_login = ?, password_plain = ?, created_at = COALESCE(created_at, ?) WHERE id = ?", [nowIso, password, nowIso, user.id], () => { });
+                db.run("UPDATE users SET last_login = ?, created_at = COALESCE(created_at, ?) WHERE id = ?", [nowIso, nowIso, user.id], () => { });
 
                 let allowedTabs = null;
                 if (user.allowed_tabs && user.isAdmin !== 1 && user.id !== 1) {
@@ -3825,7 +3830,7 @@ app.get('/api/auth/status', (req, res) => {
 // ... existing User Management API Endpoints ...
 app.get('/api/users', requireAdmin, (req, res) => {
     console.log('[USER_API] Fetching all users.');
-    db.all("SELECT id, username, isAdmin, canUseDvr, allowed_sources, allowed_tabs, created_at, last_login, password_plain FROM users ORDER BY id ASC", [], (err, rows) => {
+    db.all("SELECT id, username, isAdmin, canUseDvr, allowed_sources, allowed_tabs, created_at, last_login FROM users ORDER BY id ASC", [], (err, rows) => {
         if (err) {
             console.error('[USER_API] Error fetching users:', err.message);
             return res.status(500).json({ error: err.message });
@@ -3853,8 +3858,8 @@ app.post('/api/users', requireAdmin, (req, res) => {
         const allowedTabsStr = (!isUserAdmin && Array.isArray(allowed_tabs)) ? JSON.stringify(allowed_tabs) : null;
         const nowIso = new Date().toISOString();
         db.run(
-            "INSERT INTO users (username, password, password_plain, isAdmin, canUseDvr, allowed_sources, allowed_tabs, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [username, hash, password, isUserAdmin, (canUseDvr || isUserAdmin) ? 1 : 0, allowedSourcesStr, allowedTabsStr, nowIso],
+            "INSERT INTO users (username, password, isAdmin, canUseDvr, allowed_sources, allowed_tabs, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [username, hash, isUserAdmin, (canUseDvr || isUserAdmin) ? 1 : 0, allowedSourcesStr, allowedTabsStr, nowIso],
             function (err) {
                 if (err) {
                     console.error('[USER_API] Error inserting new user:', err.message);
@@ -3884,8 +3889,8 @@ app.put('/api/users/:id', requireAdmin, (req, res) => {
                     return res.status(500).json({ error: 'Error hashing password' });
                 }
                 db.run(
-                    "UPDATE users SET username = ?, password = ?, password_plain = ?, isAdmin = ?, canUseDvr = ?, allowed_sources = ?, allowed_tabs = ? WHERE id = ?",
-                    [username, hash, password, isUserAdmin, (canUseDvr || isUserAdmin) ? 1 : 0, allowedSourcesStr, allowedTabsStr, id],
+                    "UPDATE users SET username = ?, password = ?, password_plain = NULL, isAdmin = ?, canUseDvr = ?, allowed_sources = ?, allowed_tabs = ? WHERE id = ?",
+                    [username, hash, isUserAdmin, (canUseDvr || isUserAdmin) ? 1 : 0, allowedSourcesStr, allowedTabsStr, id],
                     (err) => {
                         if (err) {
                             console.error(`[USER_API] Error updating user ${id} with new password:`, err.message);
