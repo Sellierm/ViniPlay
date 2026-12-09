@@ -53,6 +53,7 @@ const JELLYFIN_SSO_ENABLED = envFlag(process.env.JELLYFIN_SSO_ENABLED);
 const JELLYFIN_SSO_URL = (process.env.JELLYFIN_SSO_URL || '').trim().replace(/\/+$/, '');           // server-side, e.g. http://jellyfin:8096
 const JELLYFIN_SSO_ORIGIN = (process.env.JELLYFIN_SSO_ORIGIN || '').trim().replace(/\/+$/, '');     // browser origin of the Jellyfin page
 const JELLYFIN_SSO_AUTO_CREATE = envFlag(process.env.JELLYFIN_SSO_AUTO_CREATE);
+const JELLYFIN_SSO_AUTO_CREATE_DVR = envFlag(process.env.JELLYFIN_SSO_AUTO_CREATE_DVR); // auto-created accounts may record
 
 if (process.env.TRUST_PROXY !== undefined && process.env.TRUST_PROXY !== '') {
     const raw = process.env.TRUST_PROXY.trim();
@@ -3544,11 +3545,12 @@ app.post('/api/auth/jellyfin', async (req, res) => {
             console.warn(`[AUTH_SSO] Jellyfin user "${jfName}" has no ViniPlay account (auto-create disabled).`);
             return res.status(403).json({ error: 'No ViniPlay account matches this Jellyfin user.', code: 'NO_ACCOUNT' });
         }
-        // Auto-created accounts are never admin and cannot record; the random password is not shown anywhere.
+        // Auto-created accounts are never admin; they may record only with JELLYFIN_SSO_AUTO_CREATE_DVR=true.
+        // The random password is not shown anywhere (an admin can set one from the users page).
         bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10, (hashErr, hash) => {
             if (hashErr) return res.status(500).json({ error: 'Authentication error.' });
             const nowIso = new Date().toISOString();
-            db.run("INSERT INTO users (username, password, isAdmin, canUseDvr, created_at) VALUES (?, ?, 0, 0, ?)", [jfName, hash, nowIso], function (insErr) {
+            db.run("INSERT INTO users (username, password, isAdmin, canUseDvr, created_at) VALUES (?, ?, 0, ?, ?)", [jfName, hash, JELLYFIN_SSO_AUTO_CREATE_DVR ? 1 : 0, nowIso], function (insErr) {
                 if (insErr) return res.status(500).json({ error: 'Authentication error.' });
                 console.log(`[AUTH_SSO] Created ViniPlay user "${jfName}" (ID: ${this.lastID}) from Jellyfin sign-in.`);
                 db.get("SELECT * FROM users WHERE id = ?", [this.lastID], (e2, created) => created ? openSession(created) : res.status(500).json({ error: 'Authentication error.' }));

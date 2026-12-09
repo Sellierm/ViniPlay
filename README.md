@@ -122,8 +122,10 @@ ViniPlay is designed for easy deployment using Docker.
         > JELLYFIN_SSO_URL=http://jellyfin:8096
         > # Browser origin of the Jellyfin page that embeds ViniPlay (https only):
         > JELLYFIN_SSO_ORIGIN=https://jellyfin.example.com
-        > # Optional: create a regular (non-admin, no DVR) account for Jellyfin users without one. Default: false
+        > # Optional: create a regular (non-admin) account for Jellyfin users without one. Default: false
         > # JELLYFIN_SSO_AUTO_CREATE=true
+        > # Optional: let those auto-created accounts use the recorder (DVR). Default: false
+        > # JELLYFIN_SSO_AUTO_CREATE_DVR=true
         > ```
         >
         > On the Jellyfin side, add this script with the JavaScript Injector plugin (replace the origin with yours). It answers only the ViniPlay iframe of the page, and only that origin:
