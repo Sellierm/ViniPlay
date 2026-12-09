@@ -429,6 +429,12 @@ const showApp = (user) => {
     UIElements.userDisplay.textContent = user.username;
     UIElements.userDisplay.classList.remove('hidden');
 
+    // Admin-only navigation is hidden in the markup; reveal it for admins right away so a non-admin never
+    // sees it, even before the first route change runs (proceedWithRouteChange keeps it in sync afterwards).
+    ['tab-settings', 'mobile-nav-settings', 'tab-activity', 'mobile-nav-activity'].forEach((id) => {
+        document.getElementById(id)?.classList.toggle('hidden', !user.isAdmin);
+    });
+
     console.log(`[AUTH_UI] User display set to: ${user.username}.`);
 
     if (!appState.appInitialized) {
