@@ -533,7 +533,7 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
             stickyCorner.className = 'sticky-corner flex items-center justify-center p-2 sm:p-4';
             stickyCorner.innerHTML = `
                 <div class="flex items-center gap-2">
-                    <button id="now-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-3 rounded-md text-sm transition-colors">Now</button>
+                    <button id="now-btn" title="Now" aria-label="Now" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-2 sm:px-3 rounded-md text-sm transition-colors"><svg class="w-4 h-4 sm:hidden" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" stroke-width="2"></circle><path stroke-linecap="round" stroke-width="2" d="M12 3v3M12 18v3M3 12h3M18 12h3"></path></svg><span class="hidden sm:inline">Now</span></button>
                 </div>
                 <div id="channel-column-resize-handle" class="channel-resize-handle"></div>
             `;
