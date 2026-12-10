@@ -209,6 +209,7 @@ func (a *App) getSettings() (result OM) {
 				needsSave = true
 			}
 		}
+		settings.Set("logs", logs)
 	}
 	for _, k := range []string{"clientTelemetryEnabled", "storeLogosInternally", "smartLogoMatching"} {
 		if !settings.Has(k) {
@@ -291,4 +292,3 @@ func mergeSettings(base, over OM) OM {
 	}
 	return out
 }
-

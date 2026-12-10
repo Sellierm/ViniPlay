@@ -7,7 +7,6 @@ import (
 	"log"
 	"mime"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"path"
@@ -22,7 +21,6 @@ type App struct {
 	db            *DB
 	sessionSecret string
 	routes        []*route
-	proxy         *httputil.ReverseProxy
 	mu            sync.Mutex
 
 	settingsMu            sync.Mutex
@@ -32,6 +30,14 @@ type App struct {
 
 	vapid        VapidKeys
 	vapidContact string
+
+	st                *engineState
+	logos             *logoStore
+	logoMu            sync.Mutex
+	recentFailedLogos map[string]int64
+	sched             *sourceScheduler
+	logSys            *logSystem
+	dvr               *dvrState
 }
 
 // Handler is a route handler or middleware; it returns false to stop the chain.
@@ -174,9 +180,20 @@ func (r *route) match(method, p string) (map[string]string, bool) {
 	if p == "" {
 		parts = nil
 	}
-	if len(parts) != len(r.segments) {
+	segs := r.segments
+	if n := len(segs); n > 1 && segs[n-1] == "*" { // prefix mount ("/dvr/*")
+		if len(parts) < n-1 { // app.use('/dvr') also matches "/dvr" itself
+			return nil, false
+		}
+		segs = segs[:n-1]
+		parts = parts[:n-1]
+	}
+	if len(parts) != len(segs) {
 		return nil, false
 	}
+	r2 := *r
+	r2.segments = segs
+	r = &r2
 	params := map[string]string{}
 	for i, s := range r.segments {
 		if strings.HasPrefix(s, ":") {
@@ -188,7 +205,7 @@ func (r *route) match(method, p string) (map[string]string, bool) {
 				v = parts[i]
 			}
 			params[s[1:]] = v
-		} else if !strings.EqualFold(s, parts[i]) {
+		} else if !strings.EqualFold(s, unescapeOr(parts[i])) {
 			return nil, false
 		}
 	}
@@ -206,20 +223,14 @@ func (a *App) findRoute(method, p string) (*route, map[string]string) {
 
 // ServeHTTP is the request pipeline (mirrors the middleware order of server.js).
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Unported routes go to the legacy Node server untouched.
-	rt, params := a.findRoute(r.Method, r.URL.Path)
-	isStatic := (r.Method == "GET" || r.Method == "HEAD") && a.staticFile(r.URL.Path) != ""
-	if rt == nil && !isStatic && a.proxy != nil {
-		a.proxy.ServeHTTP(w, r)
-		return
-	}
+	rt, params := a.findRoute(r.Method, r.URL.EscapedPath()) // Express matches the raw path, then decodes params
 	if a.cfg.FrameAncestors != "" {
 		w.Header().Set("Content-Security-Policy", "frame-ancestors "+a.cfg.FrameAncestors)
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
 		w.Header().Set("Cache-Control", "private, no-cache, must-revalidate")
 	}
-	if isStatic {
+	if (r.Method == "GET" || r.Method == "HEAD") && a.staticFile(r.URL.Path) != "" {
 		a.serveStatic(w, r, a.staticFile(r.URL.Path), false)
 		return
 	}
@@ -379,31 +390,9 @@ func (a *App) serveStatic(w http.ResponseWriter, r *http.Request, file string, n
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }
 
-// newProxy forwards unported routes to the legacy Node server, keeping the client's identity:
-// Host and X-Forwarded-* are passed through, and X-Forwarded-For is set to the real peer when
-// absent so Node never mistakes proxied clients for local ones.
-func newProxy(upstream string) *httputil.ReverseProxy {
-	target, err := url.Parse(upstream)
-	if err != nil {
-		log.Fatalf("[PROXY] Invalid VINIPLAY_NODE_UPSTREAM: %v", err)
+func unescapeOr(s string) string {
+	if v, err := url.PathUnescape(s); err == nil {
+		return v
 	}
-	return &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(target)
-			pr.Out.Host = pr.In.Host
-			for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host"} {
-				if v, ok := pr.In.Header[h]; ok {
-					pr.Out.Header[h] = v
-				}
-			}
-			if pr.In.Header.Get("X-Forwarded-For") == "" {
-				pr.Out.Header.Set("X-Forwarded-For", socketAddr(pr.In))
-			}
-		},
-		FlushInterval: -1,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Printf("[PROXY] %s %s: %v", r.Method, r.URL.Path, err)
-			w.WriteHeader(http.StatusBadGateway)
-		},
-	}
+	return s
 }

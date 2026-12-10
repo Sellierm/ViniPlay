@@ -15,7 +15,7 @@ type DB struct{ *sql.DB }
 
 // OpenDB opens viniplay.db with WAL and a busy timeout, then creates/migrates the schema.
 func OpenDB(path string) (*DB, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)", path)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate", path)
 	sqldb, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -52,6 +52,36 @@ func (db *DB) Get(query string, args ...any) (OM, error) {
 // Run executes a statement and returns lastID and changes, like node-sqlite3's `this`.
 func (db *DB) Run(query string, args ...any) (lastID int64, changes int64, err error) {
 	res, err := db.ExecContext(context.Background(), query, args...)
+	if err != nil {
+		return 0, 0, err
+	}
+	lastID, _ = res.LastInsertId()
+	changes, _ = res.RowsAffected()
+	return lastID, changes, nil
+}
+
+// Tx is a write transaction (BEGIN IMMEDIATE) with the same helpers as DB.
+type Tx struct{ *sql.Tx }
+
+// Begin starts an immediate transaction.
+func (db *DB) Begin() (*Tx, error) {
+	tx, err := db.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	return &Tx{tx}, nil
+}
+
+func (tx *Tx) All(query string, args ...any) ([]OM, error) {
+	rows, err := tx.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanRows(rows)
+}
+
+func (tx *Tx) Run(query string, args ...any) (lastID int64, changes int64, err error) {
+	res, err := tx.Exec(query, args...)
 	if err != nil {
 		return 0, 0, err
 	}

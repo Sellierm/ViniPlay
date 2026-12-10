@@ -13,12 +13,11 @@ import (
 
 // Config holds environment-derived settings and data paths.
 type Config struct {
-	DataDir, DvrDir, LogsDir, SourcesDir, RawCacheDir, ImageCacheDir, LogosDir, PublicDir string
+	DataDir, DvrDir, LogsDir, SourcesDir, RawCacheDir, ImageCacheDir, LogosDir, PublicDir                           string
 	DBPath, VapidKeysPath, LiveChannelsM3UPath, LiveEPGJSONPath, VodMoviesJSONPath, VodSeriesJSONPath, SettingsPath string
-	AppRoot string
+	AppRoot                                                                                                         string
 
-	ListenAddr   string
-	NodeUpstream string // legacy Node server for routes not ported yet ("" = none)
+	ListenAddr string
 
 	IframeEmbedding bool
 	FrameAncestors  string
@@ -27,8 +26,8 @@ type Config struct {
 	TrustProxy      trustProxy
 
 	JellyfinSSOEnabled, JellyfinSSOAutoCreate, JellyfinSSOAutoCreateDvr bool
-	JellyfinSSOURL, JellyfinSSOOrigin                                  string
-	JellyfinSSOUserMap                                                 map[string]string
+	JellyfinSSOURL, JellyfinSSOOrigin                                   string
+	JellyfinSSOUserMap                                                  map[string]string
 
 	SessionSecretEnv string
 }
@@ -49,29 +48,28 @@ func LoadConfig() *Config {
 	root := envOr("VINIPLAY_APP_ROOT", "/usr/src/app")
 	data := envOr("VINIPLAY_DATA_DIR", "/data")
 	c := &Config{
-		AppRoot:       root,
-		DataDir:       data,
-		DvrDir:        envOr("VINIPLAY_DVR_DIR", "/dvr"),
-		LogsDir:       filepath.Join(data, "logs"),
-		SourcesDir:    filepath.Join(data, "sources"),
-		ImageCacheDir: filepath.Join(data, "image_cache"),
-		LogosDir:      filepath.Join(data, "logos"),
-		PublicDir:     envOr("VINIPLAY_PUBLIC_DIR", filepath.Join(root, "public")),
-		DBPath:        filepath.Join(data, "viniplay.db"),
-		VapidKeysPath: filepath.Join(data, "vapid.json"),
-		LiveChannelsM3UPath: filepath.Join(data, "live_channels.m3u"),
-		LiveEPGJSONPath:     filepath.Join(data, "epg.json"),
-		VodMoviesJSONPath:   filepath.Join(data, "vod_movies.json"),
-		VodSeriesJSONPath:   filepath.Join(data, "vod_series.json"),
-		SettingsPath:        filepath.Join(data, "settings.json"),
-		ListenAddr:          envOr("VINIPLAY_LISTEN", ":8998"),
-		NodeUpstream:        os.Getenv("VINIPLAY_NODE_UPSTREAM"),
-		IframeEmbedding:     envFlag("IFRAME_EMBEDDING"),
-		FrameAncestors:      strings.TrimSpace(os.Getenv("FRAME_ANCESTORS")),
-		NodeEnvProd:         os.Getenv("NODE_ENV") == "production",
-		JellyfinSSOEnabled:  envFlag("JELLYFIN_SSO_ENABLED"),
-		JellyfinSSOURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("JELLYFIN_SSO_URL")), "/"),
-		JellyfinSSOOrigin:   strings.TrimRight(strings.TrimSpace(os.Getenv("JELLYFIN_SSO_ORIGIN")), "/"),
+		AppRoot:                  root,
+		DataDir:                  data,
+		DvrDir:                   envOr("VINIPLAY_DVR_DIR", "/dvr"),
+		LogsDir:                  filepath.Join(data, "logs"),
+		SourcesDir:               filepath.Join(data, "sources"),
+		ImageCacheDir:            filepath.Join(data, "image_cache"),
+		LogosDir:                 filepath.Join(data, "logos"),
+		PublicDir:                envOr("VINIPLAY_PUBLIC_DIR", filepath.Join(root, "public")),
+		DBPath:                   filepath.Join(data, "viniplay.db"),
+		VapidKeysPath:            filepath.Join(data, "vapid.json"),
+		LiveChannelsM3UPath:      filepath.Join(data, "live_channels.m3u"),
+		LiveEPGJSONPath:          filepath.Join(data, "epg.json"),
+		VodMoviesJSONPath:        filepath.Join(data, "vod_movies.json"),
+		VodSeriesJSONPath:        filepath.Join(data, "vod_series.json"),
+		SettingsPath:             filepath.Join(data, "settings.json"),
+		ListenAddr:               envOr("VINIPLAY_LISTEN", ":8998"),
+		IframeEmbedding:          envFlag("IFRAME_EMBEDDING"),
+		FrameAncestors:           strings.TrimSpace(os.Getenv("FRAME_ANCESTORS")),
+		NodeEnvProd:              os.Getenv("NODE_ENV") == "production",
+		JellyfinSSOEnabled:       envFlag("JELLYFIN_SSO_ENABLED"),
+		JellyfinSSOURL:           strings.TrimRight(strings.TrimSpace(os.Getenv("JELLYFIN_SSO_URL")), "/"),
+		JellyfinSSOOrigin:        strings.TrimRight(strings.TrimSpace(os.Getenv("JELLYFIN_SSO_ORIGIN")), "/"),
 		JellyfinSSOAutoCreate:    envFlag("JELLYFIN_SSO_AUTO_CREATE"),
 		JellyfinSSOAutoCreateDvr: envFlag("JELLYFIN_SSO_AUTO_CREATE_DVR"),
 		JellyfinSSOUserMap:       map[string]string{},
