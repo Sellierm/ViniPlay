@@ -12,7 +12,7 @@ Join my <a href="https://discord.gg/DXxvAw22Us">Discord</a> to talk with the com
     <a href="https://github.com/ardoviniandrea/ViniPlay/releases/latest"><img src="https://img.shields.io/github/v/release/ardoviniandrea/ViniPlay?style=for-the-badge" alt="Latest Release"></a>
     <img src="https://img.shields.io/badge/docker-ready-blue.svg?style=for-the-badge&logo=docker" alt="Docker Ready">
     <img src="https://img.shields.io/badge/arch-amd64%20%7C%20arm64-informational.svg?style=for-the-badge" alt="Multi-Arch">
-    <img src="https://img.shields.io/badge/platform-node-green.svg?style=for-the-badge&logo=node.js" alt="Node.js Backend">
+    <img src="https://img.shields.io/badge/backend-go-00ADD8.svg?style=for-the-badge&logo=go" alt="Go Backend"> <img src="https://img.shields.io/badge/frontend-typescript-3178C6.svg?style=for-the-badge&logo=typescript" alt="TypeScript Frontend">
     <a href="https://github.com/ardoviniandrea/ViniPlay/releases/latest"><img src="https://img.shields.io/badge/android-APK%20preview-3DDC84.svg?style=for-the-badge&logo=android&logoColor=white" alt="Android APK"></a>
 </p>
 
@@ -20,7 +20,7 @@ Join my <a href="https://discord.gg/DXxvAw22Us">Discord</a> to talk with the com
 
 ---
 
-ViniPlay transforms your M3U playlists, Xtream Codes (XC) accounts, and XMLTV EPG feeds into a polished, high-performance streaming experience. Packaged in a single multi-architecture Docker container (`linux/amd64` and `linux/arm64`) built on Ubuntu 24.04 with Node.js and `jellyfin-ffmpeg7`, it resolves common CORS, HTTPS mixed-content, and browser compatibility issues on the backend while offering a fast, responsive web/PWA frontend and an early native Android app.
+ViniPlay transforms your M3U playlists, Xtream Codes (XC) accounts, and XMLTV EPG feeds into a polished, high-performance streaming experience. Packaged in a single multi-architecture Docker container (`linux/amd64` and `linux/arm64`) built on Ubuntu 24.04 with a Go server and `jellyfin-ffmpeg7`, it resolves common CORS, HTTPS mixed-content, and browser compatibility issues on the backend while offering a fast, responsive web/PWA frontend and an early native Android app.
 
 For version-by-version changes, see [GitHub Releases](https://github.com/ardoviniandrea/ViniPlay/releases).
 
@@ -236,6 +236,18 @@ How it works: the iframe asks its parent page for the Jellyfin access token (`po
 
 Once the container is running, open your browser and navigate to `http://localhost:8998`. You will be prompted to create your initial **admin account**. After logging in, open **Settings → Sources & EPG** to add and process your playlists and EPG feeds.
 
+### iPhone & iPad (no App Store needed)
+
+ViniPlay installs as a home-screen web app on iOS/iPadOS:
+
+1. Open your ViniPlay URL in **Safari** (HTTPS is required for push notifications).
+2. Tap **Share → Add to Home Screen**.
+3. Launch ViniPlay from the home screen and sign in.
+
+Live TV and VOD play through native HLS on iPhone/iPad (the server repackages each stream profile as
+HLS on `/hls/stream.m3u8`), which also brings AirPlay, Picture-in-Picture and background audio.
+Push reminders work on iOS 16.4+ once the app is added to the home screen.
+
 ### Android App (Early Preview)
 
 1. Download **`viniplay.apk`** (Android 8.0+ / API 26+) from the [latest GitHub Release](https://github.com/ardoviniandrea/ViniPlay/releases/latest) (also available in the repository root).
@@ -255,7 +267,7 @@ All application configuration is managed via the 2-column sidebar inside the **S
 - **Users & Access** *(Admin)*: Create, edit, and delete users, toggle visible navigation tabs per user, and assign independent **Live TV**, **VOD Movies**, and **VOD Series** group and channel permissions.
 - **Logs & Diagnostics**: Inspect and download server and client/Android diagnostic logs (stored in `/data`).
 - **System & Backup**: View the running ViniPlay version, back up or restore settings, and access Danger Zone reset actions.
-- **Language:** The interface is available in French (default) and English. Use the **FR / EN** selector in the header; the choice is saved per device. Translations live in `public/js/modules/i18n.js` (English source text → translation); channel names, programme and VOD titles are never translated.
+- **Language:** The interface is available in French (default) and English. Use the **FR / EN** selector in the header; the choice is saved per device. Translations live in `web/src/modules/i18n.ts` (English source text → translation); channel names, programme and VOD titles are never translated.
 
 ---
 
@@ -263,47 +275,38 @@ All application configuration is managed via the 2-column sidebar inside the **S
 
 ```text
 /
-├── .github/
-│   └── workflows/
-│       └── docker-image.yml         # Multi-arch Docker build & publish (Docker Hub + GHCR)
-├── android/                         # Native Kotlin Android companion app (WebView, PiP, MediaSession)
-├── images/                          # README screenshots and demo GIFs
-├── public/                          # Frontend static files
-│   ├── images/
-│   │   └── logos/                   # Local SVG badges (IMDb, TMDB, Trakt, Rotten Tomatoes, Letterboxd)
-│   ├── js/
-│   │   ├── main.js                  # Application entry point & SSE event handling
-│   │   └── modules/
-│   │       ├── admin.js             # Live monitoring, server health & watch history
-│   │       ├── api.js               # Fetch wrapper with session & CSRF handling
-│   │       ├── auth.js              # Authentication flow
-│   │       ├── cast.js              # Google Cast integration
-│   │       ├── codecs.js            # Human-readable audio/video codec labels
-│   │       ├── dvr.js               # DVR scheduling, recordings & live timeshift UI
-│   │       ├── guide.js             # Virtualized EPG grid, filters & timeline tracking
-│   │       ├── icons.js             # Centralized SVG icon library
-│   │       ├── multiview.js         # 12x24 Multi-View grid, drawer & layout presets
-│   │       ├── notification.js      # Push notification & reminder management
-│   │       ├── player.js            # Main video player (mpegts.js, Hls.js, native HTML5)
-│   │       ├── player_direct.js     # Direct URL player page with console & history
-│   │       ├── settings.js          # 7-section sidebar Settings & user permissions
-│   │       ├── state.js             # Shared application state
-│   │       ├── telemetry.js         # Client-to-server diagnostic logging
-│   │       ├── ui.js                # Navigation, modals, resizing & toasts
-│   │       ├── utils.js             # Utility helpers & image proxy URL builder
-│   │       └── vod.js               # Movies & Series library, metadata & trailers
-│   ├── index.html                   # Main SPA markup and styles
-│   ├── manifest.json                # PWA web app manifest
-│   ├── sw.js                        # Service Worker for push notifications
-│   └── viniplay.png                 # App icon
-├── server.js                        # Express backend, SQLite, FFmpeg/DVR supervisor & logo store
-├── vodProcessor.js                  # VOD ingestion & sync for Xtream Codes and M3U sources
-├── xtreamClient.js                  # Xtream Codes player_api.php client
-├── viniplay.apk                     # Pre-built Android companion app (early preview)
-├── Dockerfile                       # Multi-stage Ubuntu 24.04 + jellyfin-ffmpeg7 image
-├── docker-compose.yml               # Docker Compose configuration
-├── package.json                     # Node.js dependencies and version metadata
-└── .env                             # Example environment variables
+├── .github/workflows/docker-image.yml   # Multi-arch Docker build & publish (Docker Hub + GHCR)
+├── android/                             # Native Kotlin Android companion app (WebView, PiP, MediaSession)
+├── backend/                             # Go server (single static binary)
+│   ├── cmd/viniplay/main.go             # Entry point
+│   ├── internal/app/                    # HTTP API, sessions/CSRF, SQLite, sources (M3U/EPG/Xtream),
+│   │                                    # VOD, logo store, ffmpeg streaming & HLS, DVR, admin, logs
+│   └── MIGRATION.md                     # Node.js -> Go migration notes and intentional differences
+├── web/                                 # Frontend sources (TypeScript)
+│   ├── src/main.ts                      # Application entry point & SSE event handling
+│   ├── src/modules/*.ts                 # Guide, players, VOD, DVR, multiview, settings, admin...
+│   ├── src/modules/streamPlayer.ts      # mpegts.js (MSE) or native HLS (iOS) playback
+│   └── package.json                     # esbuild + tsc: bundles into public/js/main.js
+├── public/                              # Static files served by the Go server
+│   ├── index.html                       # Main SPA markup and styles
+│   ├── manifest.json, icons/            # PWA manifest and icons (Android / iOS home screen)
+│   ├── sw.js                            # Service Worker for push notifications
+│   └── js/                              # Build output of web/ (not committed)
+├── Dockerfile                           # web build (Node, build-only) -> Go build -> Ubuntu + jellyfin-ffmpeg7
+├── docker-compose.yml                   # Docker Compose configuration
+├── package.json                         # Version metadata
+└── .env                                 # Example environment variables
+```
+
+### Development
+
+```bash
+# Frontend: type-check and bundle web/src into public/js/main.js
+cd web && npm ci && npm run check      # or: npm run watch
+
+# Backend (Go 1.26+)
+cd backend && go build -o bin/viniplay ./cmd/viniplay
+VINIPLAY_APP_ROOT=$PWD/.. VINIPLAY_DATA_DIR=/tmp/vp-data VINIPLAY_DVR_DIR=/tmp/vp-dvr ./bin/viniplay
 ```
 
 ---

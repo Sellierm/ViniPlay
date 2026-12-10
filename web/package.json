@@ -1,0 +1,15 @@
+{
+  "name": "viniplay-web",
+  "private": true,
+  "description": "ViniPlay web frontend (TypeScript), bundled into public/js/main.js",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --format=esm --target=es2020,safari15 --sourcemap --minify --outfile=../public/js/main.js",
+    "watch": "npm run build -- --watch",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}
