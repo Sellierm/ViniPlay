@@ -1,4 +1,12 @@
-# Stage 1: build the Go server (static binary, no cgo: modernc SQLite is pure Go).
+# Stage 1: build the web frontend (TypeScript -> public/js/main.js). Node is only used here.
+FROM node:22-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run check
+
+# Stage 2: build the Go server (static binary, no cgo: modernc SQLite is pure Go).
 FROM golang:1.24 AS builder
 ENV CGO_ENABLED=0 GOTOOLCHAIN=auto
 WORKDIR /src/backend
@@ -9,7 +17,7 @@ RUN go build -trimpath -ldflags "-s -w" -o /out/viniplay ./cmd/viniplay
 
 # ---
 
-# Stage 2: runtime. Ubuntu so the NVIDIA container toolkit can inject CUDA bits;
+# Stage 3: runtime. Ubuntu so the NVIDIA container toolkit can inject CUDA bits;
 # Jellyfin's ffmpeg brings NVENC / QSV / VA-API support. No Node.js anymore.
 FROM ubuntu:24.04
 
@@ -40,6 +48,7 @@ WORKDIR /usr/src/app
 # package.json only provides the version reported by /api/version.
 COPY package.json ./
 COPY public ./public
+COPY --from=web /src/public/js ./public/js
 COPY --from=builder /out/viniplay /usr/local/bin/viniplay
 
 EXPOSE 8998

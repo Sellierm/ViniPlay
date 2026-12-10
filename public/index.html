@@ -10,7 +10,10 @@
     <meta name="theme-color" content="#111827">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <!-- Opaque status bar: with "black-translucent" the fixed header would sit under the iOS status bar. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-title" content="ViniPlay">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/mpegts.js/dist/mpegts.js"></script>
     <!-- Hls.js for Live DVR Timeshift / Chase Play -->
@@ -22,20 +25,6 @@
     <link href="https://cdn.jsdelivr.net/npm/gridstack@10.1.2/dist/gridstack.min.css" rel="stylesheet" />
     <script src="https://cdn.jsdelivr.net/npm/gridstack@10.1.2/dist/gridstack-all.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script type="importmap">
-        {
-            "imports": {
-                "/js/main.js": "/js/main.js?v=42",
-                "/js/modules/api.js": "/js/modules/api.js?v=42",
-                "/js/modules/auth.js": "/js/modules/auth.js?v=42",
-                "/js/modules/state.js": "/js/modules/state.js?v=42",
-                "/js/modules/guide.js": "/js/modules/guide.js?v=42",
-                "/js/modules/player.js": "/js/modules/player.js?v=42",
-                "/js/modules/ui.js": "/js/modules/ui.js?v=42",
-                "/js/modules/settings.js": "/js/modules/settings.js?v=42"
-            }
-        }
-    </script>
     <style>
         html, body {
             overscroll-behavior-y: contain;

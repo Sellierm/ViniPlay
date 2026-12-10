@@ -44,3 +44,33 @@ compare every response:
   the session.
 - `/api/admin/system-health` reports tmpfs mounts (Node's systeminformation reported 0).
 - `GET /hls/stream.m3u8` (same query as `/stream`) is new: see hls.go.
+
+# Frontend: JavaScript -> TypeScript
+
+The frontend sources moved from `public/js` to `web/src` as TypeScript and are bundled by esbuild into
+`public/js/main.js` (built in the Docker image; Node.js is only used at build time). `npm run check`
+type-checks with `tsc` (0 errors) before bundling. Shared state (`UIElements`, settings, user editor
+access state, channel stats) and DOM accesses are typed; strictness can be raised module by module.
+
+Type-checking found bugs that are fixed here:
+
+- `settings.ts` called `updateProcessingStatus` without importing it (ReferenceError when starting
+  source processing failed).
+- Playing a `.ts` recording triggered the MP4 remux but read `success`/`filename` on the `Response`
+  instead of its JSON body, so the player kept the old file name.
+- The multiview "restore session?" dialog passed a cancel callback that `showConfirm` ignored; the
+  dialog now supports an optional `onCancel`.
+- "Settings changed, reloading" was shown as an error (`'info'` passed as the `isError` flag).
+- `document.webkitExitFullscreen()` returns `undefined` on Safari; calling `.catch` on it threw.
+
+## iOS
+
+`web/src/modules/streamPlayer.ts` plays server streams with mpegts.js where MSE is available and with
+native HLS (`/hls/stream.m3u8`, same query as `/stream`) on iPhone/iPad, including the "redirect"
+profile (remuxed by the server since iOS cannot play raw MPEG-TS). The PWA manifest has proper
+192/512/maskable icons and an `apple-touch-icon`; the status bar is opaque so the fixed header is not
+drawn under it in home-screen mode.
+
+Verified in Firefox (headless): login, guide rendering and centering, and mpegts.js live playback
+behave as in the original app; in an iPhone simulation the player uses `/hls/stream.m3u8`, and the HLS
+output (remux and transcode) plays with hls.js (720p, no errors).
