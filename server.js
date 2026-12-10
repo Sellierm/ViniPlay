@@ -48,7 +48,9 @@ if (FRAME_ANCESTORS) {
         next();
     });
 }
-const port = 8998;
+// When the Go server runs in front (migration), Node listens on an internal port only.
+const port = parseInt(process.env.VINIPLAY_NODE_PORT || '8998', 10);
+const host = process.env.VINIPLAY_NODE_HOST || undefined;
 
 // --- Middleware ---
 // 1. Smart Caching for API: Allow cache presence but FORCE revalidation every time.
@@ -129,7 +131,7 @@ app.get('*', (req, res) => {
 // --- Server Start ---
 // NEW: Run hardware detection and ensure DB schema is ready before starting the server
 Promise.all([detectHardwareAcceleration(), dbReady]).then(() => {
-    app.listen(port, () => {
+    app.listen(port, host, () => {
         console.log(`\n======================================================`);
         console.log(` VINI PLAY server listening at http://localhost:${port}`);
         console.log(`======================================================\n`);
