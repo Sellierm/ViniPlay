@@ -13,3 +13,5 @@ Domains move as a whole when they own in-memory state (timers, processes, SSE cl
 | --- | --- | --- | --- |
 | Config, DB schema, sessions, CSRF, static files | config, db, session, security | config.go, db.go, session.go, security.go, server.go | done |
 | Auth, Jellyfin SSO, users (except delete) | routes/auth.js | auth.go | done |
+| Settings (getSettings/saveSettings), user settings | settings.js, routes/settings.js (user) | settings.go, userdata.go | done |
+| Watch progress, push subscriptions and reminders (routes), multiview | routes/progress.js, routes/notifications.js, routes/multiview.js | userdata.go | done |

@@ -21,6 +21,7 @@ func Run() error {
 		log.Fatalf("[DB] Error opening database: %v", err)
 	}
 	a := &App{cfg: cfg, db: db}
+	a.loadOrCreateVapidKeys()
 	a.initSessionSecret()
 	a.registerRoutes()
 
@@ -53,6 +54,7 @@ func Run() error {
 func (a *App) registerRoutes() {
 	a.registerAuthRoutes()
 	a.registerUserRoutes()
+	a.registerUserDataRoutes()
 }
 
 // initSessionSecret mirrors src/session.js: env, else settings.json, else generate and persist.
@@ -62,7 +64,7 @@ func (a *App) initSessionSecret() {
 		a.sessionSecret = a.cfg.SessionSecretEnv
 	} else {
 		log.Println("[SECURITY] SESSION_SECRET not found in environment. Checking settings.json...")
-		settings := a.readSettingsRaw()
+		settings := a.getSettings()
 		if s, ok := settings.Get("generatedSessionSecret").(string); ok && s != "" {
 			log.Println("[SECURITY] Found existing session secret in settings.json.")
 			a.sessionSecret = s
@@ -70,31 +72,13 @@ func (a *App) initSessionSecret() {
 			log.Println("[SECURITY] No secret in settings.json. Generating a new one...")
 			a.sessionSecret = randomHex(64)
 			settings.Set("generatedSessionSecret", a.sessionSecret)
-			if err := os.WriteFile(a.cfg.SettingsPath, []byte(JSONStringifyIndent(settings)), 0o644); err != nil {
-				log.Printf("[SETTINGS] Error saving settings: %v", err)
-			}
+			a.saveSettings(settings)
 			log.Println("[SECURITY] New session secret generated and saved to settings.json.")
 		}
 	}
 	if strings.Contains(a.sessionSecret, "replace_this") {
 		log.Println("[SECURITY] Using a weak or default SESSION_SECRET. Please replace it.")
 	}
-}
-
-// readSettingsRaw reads settings.json as an ordered object (empty when missing or invalid).
-func (a *App) readSettingsRaw() OM {
-	data, err := os.ReadFile(a.cfg.SettingsPath)
-	if err != nil {
-		return OM{}
-	}
-	v, err := ParseJSON(data)
-	if err != nil {
-		return OM{}
-	}
-	if m, ok := v.(OM); ok {
-		return m
-	}
-	return OM{}
 }
 
 // startLegacyNode runs the Node server for the routes not ported yet; the Go server exits with it.

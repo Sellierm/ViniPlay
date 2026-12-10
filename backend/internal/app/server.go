@@ -24,6 +24,14 @@ type App struct {
 	routes        []*route
 	proxy         *httputil.ReverseProxy
 	mu            sync.Mutex
+
+	settingsMu            sync.Mutex
+	settingsValidatedOnce bool
+	logoSettings          logoSettings
+	onSettingsSaved       func()
+
+	vapid        VapidKeys
+	vapidContact string
 }
 
 // Handler is a route handler or middleware; it returns false to stop the chain.
