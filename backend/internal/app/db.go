@@ -14,8 +14,10 @@ import (
 type DB struct{ *sql.DB }
 
 // OpenDB opens viniplay.db with WAL and a busy timeout, then creates/migrates the schema.
+// journal_size_limit truncates the WAL back to 16 MiB once a checkpoint resets it: without it the
+// file keeps the size of the largest write burst (a VOD import left it at ~94 MiB).
 func OpenDB(path string) (*DB, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate", path)
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(16777216)&_txlock=immediate", path)
 	sqldb, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
