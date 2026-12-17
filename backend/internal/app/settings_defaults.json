@@ -55,7 +55,7 @@
     {
       "id": "ffmpeg-vaapi",
       "name": "ffmpeg (VA-API) Intel",
-      "command": "-hwaccel vaapi -hwaccel_output_format vaapi -i \"{streamUrl}\" -vf \"format=nv12|vaapi,hwupload\" -c:v h264_vaapi -preset medium -c:a aac -b:a 128k -f mpegts pipe:1",
+      "command": "-user_agent \"{userAgent}\" -hwaccel vaapi -hwaccel_output_format vaapi -i \"{streamUrl}\" -vf \"format=nv12|vaapi,hwupload\" -c:v h264_vaapi -c:a aac -b:a 128k -f mpegts pipe:1",
       "isDefault": false
     },
     {
