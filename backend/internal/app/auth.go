@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -139,11 +140,23 @@ func (a *App) registerAuthRoutes() {
 		log.Println("[AUTH_API] Received request for /api/auth/login")
 		b := c.BodyMap()
 		username, password := b.Get("username"), b.Get("password")
+		ipKey, userKey := c.IP, strings.ToLower(strings.TrimSpace(JSString(username)))
+		if wait := max(loginIPFailures.retryAfter(ipKey), loginUserFailures.retryAfter(userKey)); wait > 0 {
+			secs := int((wait + time.Second - 1) / time.Second)
+			log.Printf("[AUTH_API] Login blocked for username %q from IP %s: too many failed attempts (retry in %ds).", JSString(username), ipKey, secs)
+			c.W.Header().Set("Retry-After", strconv.Itoa(secs))
+			return c.JSON(429, Obj("error", "Too many failed login attempts. Please wait a few minutes."))
+		}
+		loginFailed := func() {
+			loginIPFailures.fail(ipKey)
+			loginUserFailures.fail(userKey)
+		}
 		user, err := a.db.Get("SELECT * FROM users WHERE username = ?", sqlArg(username))
 		if err != nil {
 			return c.JSON(500, Obj("error", err.Error()))
 		}
 		if user == nil {
+			loginFailed()
 			log.Printf("[AUTH_API] Login failed for username %q: User not found.", JSString(username))
 			return c.JSON(401, Obj("error", "Invalid username or password."))
 		}
@@ -153,9 +166,12 @@ func (a *App) registerAuthRoutes() {
 			return c.JSON(500, Obj("error", "Authentication error."))
 		}
 		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) != nil {
+			loginFailed()
 			log.Printf("[AUTH_API] Login failed for username %q: Incorrect password.", JSString(username))
 			return c.JSON(401, Obj("error", "Invalid username or password."))
 		}
+		loginIPFailures.reset(ipKey)
+		loginUserFailures.reset(userKey)
 		a.openUserSession(c, user, "")
 		tok := a.ensureCsrfToken(c, true)
 		log.Printf("[AUTH_API] User %q (ID: %d) logged in successfully. Session set.", JSString(username), Int64(user.Get("id")))
@@ -230,6 +246,13 @@ func (a *App) openUserSession(c *Ctx, user OM, authMethod string) {
 		s.Set("authMethod", authMethod)
 	}
 }
+
+// Failed password logins are limited per client IP and per username. The username limit still
+// holds when the IP can be spoofed (TRUST_PROXY=true trusts any X-Forwarded-For).
+var (
+	loginIPFailures   = newFailureLimiter(15*time.Minute, 10)
+	loginUserFailures = newFailureLimiter(15*time.Minute, 20)
+)
 
 var (
 	ssoMu       sync.Mutex
