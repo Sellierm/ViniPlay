@@ -7,8 +7,8 @@ COPY web/ ./
 RUN npm run check
 
 # Stage 2: build the Go server (static binary, no cgo: modernc SQLite is pure Go).
-FROM golang:1.24 AS builder
-ENV CGO_ENABLED=0 GOTOOLCHAIN=auto
+FROM golang:1.26 AS builder
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
@@ -53,8 +53,14 @@ COPY --from=builder /out/viniplay /usr/local/bin/viniplay
 
 EXPOSE 8998
 
-RUN mkdir -p /data /dvr
+# Owned by uid 1000 so the container can run unprivileged (compose: user: "1000:1000");
+# running as root still works.
+RUN mkdir -p /data /dvr && chown 1000:1000 /data /dvr
 VOLUME /data
 VOLUME /dvr
+
+# /healthz needs no login and checks the database. The port follows VINIPLAY_LISTEN (default :8998).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD port="${VINIPLAY_LISTEN##*:}"; curl -fsS -o /dev/null "http://127.0.0.1:${port:-8998}/healthz" || exit 1
 
 CMD [ "/usr/local/bin/viniplay" ]

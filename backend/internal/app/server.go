@@ -223,6 +223,10 @@ func (a *App) findRoute(method, p string) (*route, map[string]string) {
 
 // ServeHTTP is the request pipeline (mirrors the middleware order of server.js).
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/healthz" && (r.Method == "GET" || r.Method == "HEAD") {
+		a.serveHealthz(w, r) // before sessions and HTTP_TRACE: probes run every few seconds
+		return
+	}
 	rt, params := a.findRoute(r.Method, r.URL.EscapedPath()) // Express matches the raw path, then decodes params
 	if a.cfg.FrameAncestors != "" {
 		w.Header().Set("Content-Security-Policy", "frame-ancestors "+a.cfg.FrameAncestors)
