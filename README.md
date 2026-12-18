@@ -18,6 +18,9 @@ Join my <a href="https://discord.gg/DXxvAw22Us">Discord</a> to talk with the com
 
 </div>
 
+> [!NOTE]
+> This repository is a modified version of **ViniPlay** by [ardoviniandrea](https://github.com/ardoviniandrea). The original project lives at **https://github.com/ardoviniandrea/ViniPlay**: releases, Docker images and the upstream issue tracker are there.
+
 ---
 
 ViniPlay transforms your M3U playlists, Xtream Codes (XC) accounts, and XMLTV EPG feeds into a polished, high-performance streaming experience. Packaged in a single multi-architecture Docker container (`linux/amd64` and `linux/arm64`) built on Ubuntu 24.04 with a Go server and `jellyfin-ffmpeg7`, it resolves common CORS, HTTPS mixed-content, and browser compatibility issues on the backend while offering a fast, responsive web/PWA frontend and an early native Android app.
