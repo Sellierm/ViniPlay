@@ -101,7 +101,7 @@ async function addDefaultGpuProfiles(hardware) {
     // Intel VAAPI Profiles
     if (hardware.intel_vaapi) {
         if (!streamProfiles.some(p => p.id === 'ffmpeg-vaapi')) {
-            streamProfiles.push({ id: 'ffmpeg-vaapi', name: 'ffmpeg (VA-API) Intel', command: '-hwaccel vaapi -hwaccel_output_format vaapi -i "{streamUrl}" -vf "format=nv12|vaapi,hwupload" -c:v h264_vaapi -preset medium -c:a aac -b:a 128k -f mpegts pipe:1', isDefault: false });
+            streamProfiles.push({ id: 'ffmpeg-vaapi', name: 'ffmpeg (VA-API) Intel', command: '-user_agent "{userAgent}" -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -hwaccel vaapi -hwaccel_output_format vaapi -i "{streamUrl}" -vf "format=nv12|vaapi,hwupload" -c:v h264_vaapi -rc_mode VBR -b:v 6M -maxrate 8M -g 50 -c:a aac -b:a 128k -f mpegts pipe:1', isDefault: false });
             changesMade = true;
         }
         if (!dvrProfiles.some(p => p.id === 'dvr-mp4-vaapi')) {
@@ -188,7 +188,7 @@ function populateHardwareInfoModal(hardware) {
                 <p class="text-xs text-gray-400 mb-2">GPU: ${hardware.intel_vaapi}</p>
                 <p class="text-sm mb-2">Uses the integrated GPU on Intel processors. A great low-power option for transcoding.</p>
                 <p class="text-sm font-semibold mb-1">Example Stream Command:</p>
-                <pre class="bg-gray-900 p-2 rounded-md text-xs text-gray-300 font-mono"><code>-hwaccel vaapi -hwaccel_output_format vaapi -i "{streamUrl}" -vf "format=nv12|vaapi,hwupload" -c:v h264_vaapi -preset medium -c:a aac -b:a 128k -f mpegts pipe:1</code></pre>
+                <pre class="bg-gray-900 p-2 rounded-md text-xs text-gray-300 font-mono"><code>-user_agent "{userAgent}" -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -hwaccel vaapi -hwaccel_output_format vaapi -i "{streamUrl}" -vf "format=nv12|vaapi,hwupload" -c:v h264_vaapi -rc_mode VBR -b:v 6M -maxrate 8M -g 50 -c:a aac -b:a 128k -f mpegts pipe:1</code></pre>
                  <p class="text-sm font-semibold mb-1 mt-2">Example Recording Command:</p>
                 <pre class="bg-gray-900 p-2 rounded-md text-xs text-gray-300 font-mono"><code>-hwaccel vaapi -hwaccel_output_format vaapi -i "{streamUrl}" -vf \'format=nv12,hwupload\' -c:v h264_vaapi -preset medium -c:a aac -b:a 128k -movflags +faststart -f mp4 "{filePath}"</code></pre>
             </div>
