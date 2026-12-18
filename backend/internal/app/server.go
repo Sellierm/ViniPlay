@@ -113,6 +113,7 @@ func (c *Ctx) JSON(code int, v any) bool {
 		b = []byte("null")
 	}
 	c.W.Header().Set("Content-Type", "application/json; charset=utf-8")
+	b = maybeGzip(c.W, c.R, b) // /api/config carries the whole EPG (tens of MB of JSON)
 	c.W.Header().Set("Content-Length", itoa(int64(len(b))))
 	c.W.WriteHeader(code)
 	_, _ = c.W.Write(b)
@@ -390,6 +391,30 @@ func (a *App) serveStatic(w http.ResponseWriter, r *http.Request, file string, n
 		h.Set("Cache-Control", "no-cache, no-store, must-revalidate, max-age=0")
 		h.Set("Pragma", "no-cache")
 		h.Set("Expires", "0")
+	}
+	// Text assets (main.js above all, re-downloaded on every visit as it is no-store) go out gzip-compressed.
+	// Range requests keep the plain file, since byte offsets refer to the uncompressed content.
+	if compressibleStatic(lower) && st.Size() >= gzipMinSize && r.Header.Get("Range") == "" {
+		h.Add("Vary", "Accept-Encoding")
+		if acceptsGzip(r) {
+			gz, err := cachedStaticGzip(file, st.Size(), st.ModTime(), func() ([]byte, error) { return io.ReadAll(f) })
+			if err == nil {
+				etag := fmt.Sprintf(`W/"%x-%x-gz"`, st.Size(), st.ModTime().UnixMilli())
+				h.Set("ETag", etag)
+				h.Del("Accept-Ranges")
+				if r.Header.Get("If-None-Match") == etag {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+				h.Set("Content-Encoding", "gzip")
+				h.Set("Content-Length", itoa(int64(len(gz))))
+				w.WriteHeader(http.StatusOK)
+				if r.Method != http.MethodHead {
+					_, _ = w.Write(gz)
+				}
+				return
+			}
+		}
 	}
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }
