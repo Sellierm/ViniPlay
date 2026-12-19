@@ -8,6 +8,7 @@
 import './modules/i18n.js'; // first: translates the UI (default French) and localizes dates
 import { appState, guideState, UIElements } from './modules/state.js';
 import { apiFetch, fetchConfig, fetchSourcesVersion, getDeviceSetting, saveDeviceSetting } from './modules/api.js'; // IMPORTED fetchConfig & device settings
+import { loadChannelHealth } from './modules/channelHealth.js';
 import { checkAuthStatus, setupAuthEventListeners } from './modules/auth.js';
 import { handleGuideLoad, finalizeGuideLoad, setupGuideEventListeners, onGuideTabActivated } from './modules/guide.js';
 //-- ENHANCEMENT: Import playChannel to handle the remote channel change event.
@@ -227,7 +228,8 @@ export async function initMainApp() {
     try {
         console.log('[MAIN] Fetching initial configuration from server via api.js...');
         // REFACTORED: Use the centralized fetchConfig from api.js
-        const config = await fetchConfig();
+        // Channel check results load alongside, so the first guide render can mark offline channels.
+        const [config] = await Promise.all([fetchConfig(), loadChannelHealth()]);
         if (!config) {
             throw new Error(`Could not load configuration from server. Check logs for details.`);
         }

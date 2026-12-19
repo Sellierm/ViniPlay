@@ -420,6 +420,22 @@
             flex-shrink: 0;
         }
 
+        .offline-badge {
+            font-size: 0.65rem;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background-color: rgba(239, 68, 68, 0.18);
+            color: #fca5a5;
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            flex-shrink: 0;
+        }
+
+        .channel-info.channel-offline img {
+            opacity: 0.45;
+            filter: grayscale(1);
+        }
+
         /* --- Guide Grid Styles for sticky headers --- */
         #guide-container {
             flex-grow: 1;
@@ -2635,6 +2651,17 @@
                                     <div class="w-full h-1.5 bg-gray-700 rounded-full overflow-hidden">
                                         <div id="stat-dvr-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%"></div>
                                     </div>
+                                </div>
+                                <div id="channel-health-block" class="pt-2 border-t border-gray-700/60">
+                                    <div class="flex justify-between items-center text-gray-300 mb-1">
+                                        <span class="text-gray-400">Channels</span>
+                                        <span id="stat-channel-health" class="font-mono font-semibold text-white">-</span>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span id="stat-channel-health-sub" class="text-[11px] text-gray-500 truncate"></span>
+                                        <button id="channel-health-run-btn" type="button" class="text-[11px] px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 flex-shrink-0">Check now</button>
+                                    </div>
+                                    <div id="stat-channel-offline-list" class="mt-1 space-y-0.5 text-[11px] max-h-24 overflow-y-auto" data-no-i18n></div>
                                 </div>
                             </div>
                         </div>

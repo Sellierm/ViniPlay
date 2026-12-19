@@ -34,6 +34,7 @@ func Run() error {
 	a.initSessionSecret()
 	a.cleanupHLSDir()
 	a.recoverDvrJobs()
+	a.initChannelHealth()
 	logSys.cleanupByAge()
 	go func() {
 		for range time.Tick(24 * time.Hour) {
@@ -102,6 +103,8 @@ func (a *App) startBackgroundJobs() {
 		}
 	}()
 	log.Println("[DVR_STORAGE] Scheduled daily cleanup of old recordings.")
+	go a.channelHealthScheduler()
+	log.Printf("[HEALTH] Nightly channel check scheduled at %02d:00 (settings channelHealthHour, -1 disables).", a.healthHour())
 }
 
 // registerRoutes registers every route in the original Express order.
@@ -121,6 +124,7 @@ func (a *App) registerRoutes() {
 	a.registerSystemRoutes()
 	a.registerImageRoutes()
 	a.registerLogRoutes()
+	a.registerChannelHealthRoutes()
 	a.Handle("GET", "*", a.serveSPA)
 }
 

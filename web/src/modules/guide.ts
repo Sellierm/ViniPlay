@@ -14,6 +14,7 @@ import { showNotification, openModal, closeModal } from './ui.js';
 import { addOrRemoveNotification, findNotificationForProgram } from './notification.js';
 import { addOrRemoveDvrJob, findDvrJobForProgram } from './dvr.js';
 import { ICONS } from './icons.js'; // MODIFIED: Import the new icon library
+import { offlineBadgeHTML } from './channelHealth.js';
 
 // --- Virtualization Constants ---
 const ROW_HEIGHT = 96; // Height in pixels of a single channel row (.channel-info + .timeline-row)
@@ -655,6 +656,7 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
                 const sourceBadgeColor = sourceColorMap.get(channel.source);
                 const sourceBadgeHTML = guideState.channelSources.size > 1 ? `<span class="source-badge ${sourceBadgeColor} text-white">${channel.source}</span>` : '';
                 const chnoBadgeHTML = channel.chno ? `<span class="chno-badge">${channel.chno}</span>` : '';
+                const offlineHTML = offlineBadgeHTML(channel.url);
                 // Theme sort: label the first channel of each theme block (a header row would break row virtualization).
                 const prevChannel = i > 0 ? channelsToRender[i - 1] : null;
                 const isThemeStart = showThemeBadges && (!prevChannel || themeLabel(prevChannel.group) !== themeLabel(channel.group));
@@ -679,7 +681,7 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
                 }
 
                 const channelInfoHTML = `
-                    <div class="channel-info p-2 flex items-center justify-between cursor-pointer${isThemeStart ? ' theme-start' : ''}" data-url="${channel.url}" data-name="${channelName}" data-id="${channel.id}" data-channel-index="${i}">
+                    <div class="channel-info p-2 flex items-center justify-between cursor-pointer${isThemeStart ? ' theme-start' : ''}${offlineHTML ? ' channel-offline' : ''}" data-url="${channel.url}" data-name="${channelName}" data-id="${channel.id}" data-channel-index="${i}">
                         <div class="flex items-center overflow-hidden flex-grow min-w-0">
                             <img src="${effectiveLogoUrl}" data-logo-src="${rawLogoUrl || ''}" onload="if (this.src !== '${fallbackLogoUrl}' && window.__viniClearLogoFailed) window.__viniClearLogoFailed(this.dataset.logoSrc);" onerror="window.__viniMarkLogoFailed && window.__viniMarkLogoFailed(this.dataset.logoSrc); this.onerror=null; this.src='${fallbackLogoUrl}';" class="w-12 h-12 object-contain mr-3 flex-shrink-0 rounded-md bg-gray-700">
                             <div class="flex-grow min-w-0 channel-details">
@@ -688,6 +690,7 @@ const renderGuide = (channelsToRender, resetScroll = false, shouldCenter = false
                                 <div class="flex items-center gap-2 mt-1">
                                     ${chnoBadgeHTML}
                                     ${sourceBadgeHTML}
+                                    ${offlineHTML}
                                 </div>
                             </div>
                         </div>

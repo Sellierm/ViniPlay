@@ -10,6 +10,7 @@ import { showNotification, showConfirm, openModal } from './ui.js';
 import { ICONS } from './icons.js';
 import { proxiedImageUrl } from './utils.js';
 import { populateChannelSelector } from './multiview.js';
+import { loadChannelHealth, type ChannelHealthReport } from './channelHealth.js';
 
 const COLUMNS_STORAGE_KEY = 'viniplay_activity_columns_v1';
 
@@ -111,7 +112,10 @@ export async function initActivityPage() {
         renderDashboardWidgets()
     ]);
 
-    adminState.healthCheckInterval = setInterval(renderHealthWidget, 5000);
+    adminState.healthCheckInterval = setInterval(() => {
+        renderHealthWidget();
+        if (channelCheckRunning) renderChannelHealthWidget();
+    }, 5000);
 }
 
 /**
@@ -281,8 +285,60 @@ export function handleActivityUpdate(liveActivityData) {
  */
 async function renderDashboardWidgets() {
     renderHealthWidget();
+    renderChannelHealthWidget();
     await loadAnalyticsData();
 }
+
+let channelCheckRunning = false;
+
+/**
+ * Renders the result of the nightly channel check: channels that played, the ones that did not,
+ * and the progress of a running check.
+ */
+async function renderChannelHealthWidget() {
+    const report: ChannelHealthReport | null = await loadChannelHealth();
+    const main = document.getElementById('stat-channel-health');
+    const sub = document.getElementById('stat-channel-health-sub');
+    const list = document.getElementById('stat-channel-offline-list');
+    const btn = document.getElementById('channel-health-run-btn') as HTMLButtonElement | null;
+    if (!report || !main || !sub || !list) return;
+    const st = report.status;
+    const offline = report.offline || [];
+    const checked = report.okCount + offline.length;
+    channelCheckRunning = st.running;
+
+    main.innerHTML = checked
+        ? `${report.okCount} / ${checked} <span class="text-gray-400 font-normal">${escapeHtml(t('online'))}</span>`
+        : '-';
+    if (st.running) {
+        const label = st.paused ? t('Paused while something plays') : t('Checking…');
+        sub.textContent = `${label} ${st.done} / ${st.total}`;
+    } else if (st.finishedAt) {
+        sub.textContent = `${t('Last check')} ${new Date(st.finishedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}`;
+    } else {
+        sub.textContent = st.hour >= 0 ? `${t('First check tonight at')} ${String(st.hour).padStart(2, '0')}:00` : t('Nightly check disabled');
+    }
+    if (btn) {
+        btn.textContent = st.running ? t('Stop') : t('Check now');
+        btn.dataset.running = st.running ? '1' : '';
+    }
+    list.innerHTML = offline.map(c => `
+        <div class="flex justify-between gap-2" title="${escapeAttr(c.error || '')}">
+            <span class="text-red-300 truncate">${escapeHtml(c.name || c.id || '?')}</span>
+            ${c.failCount > 1 ? `<span class="text-gray-500 flex-shrink-0">×${c.failCount}</span>` : ''}
+        </div>`).join('');
+}
+
+document.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement)?.closest?.('#channel-health-run-btn') as HTMLButtonElement | null;
+    if (!btn) return;
+    btn.disabled = true;
+    const stop = btn.dataset.running === '1';
+    const res = await apiFetch(stop ? '/api/admin/channels/health/cancel' : '/api/admin/channels/health/run', { method: 'POST' });
+    if (res && res.ok && !stop) showNotification(t('Channel check started. It pauses while something plays.'));
+    btn.disabled = false;
+    setTimeout(renderChannelHealthWidget, 500);
+});
 
 /**
  * Fetches analytics data with current filters applied.
