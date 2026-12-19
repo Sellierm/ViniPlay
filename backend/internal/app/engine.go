@@ -21,9 +21,12 @@ import (
 
 // ---------------------------------------------------------------- runtime state (src/state.js)
 
-// streamProc is a running ffmpeg transcode shared by every client watching the same stream key.
+// streamProc is a viewer session: one user's playback of a stream key, shared by that user's
+// connections to it. /stream sessions read from a transcoder (possibly shared with other users);
+// HLS sessions own their ffmpeg process (cmd).
 type streamProc struct {
 	cmd               *exec.Cmd
+	tc                *transcoder
 	contentType       string
 	StreamKey         string
 	UserID            any
@@ -41,9 +44,18 @@ type streamProc struct {
 	lastAccess        int64
 
 	mu      sync.Mutex
-	subs    map[int]chan []byte
-	nextSub int
-	done    chan struct{}
+	done    chan struct{} // HLS: ffmpeg ended; /stream: the session ended (see end)
+	endOnce sync.Once
+}
+
+// end closes a /stream session's done channel once; detach also releases its transcoder.
+func (p *streamProc) end(detach bool) {
+	p.endOnce.Do(func() {
+		close(p.done)
+		if detach && p.tc != nil {
+			p.tc.release()
+		}
+	})
 }
 
 // redirectStream is a direct (non-transcoded) playback tracked through heartbeats.
@@ -94,17 +106,19 @@ type engineState struct {
 	sseClients      map[string][]*sseClient // key: JSString(userId)
 	sseOrder        []string
 	castTokens      map[string]*castToken
+	transcoders     map[string]*transcoder // shareable transcodes by share key
 	nextSSEClientID int64
 	hardware        *hardwareInfo
 }
 
 func newEngineState() *engineState {
 	return &engineState{
-		streams:    map[string]*streamProc{},
-		redirects:  map[string]*redirectStream{},
-		sseClients: map[string][]*sseClient{},
-		castTokens: map[string]*castToken{},
-		hardware:   &hardwareInfo{},
+		streams:     map[string]*streamProc{},
+		redirects:   map[string]*redirectStream{},
+		sseClients:  map[string][]*sseClient{},
+		castTokens:  map[string]*castToken{},
+		transcoders: map[string]*transcoder{},
+		hardware:    &hardwareInfo{},
 	}
 }
 
@@ -205,8 +219,14 @@ func (a *App) liveActivity() []any {
 	out := []any{}
 	for _, k := range a.st.streamOrder {
 		p := a.st.streams[k]
+		profileName, viewers := p.StreamProfileName, 1
+		if p.tc != nil {
+			if viewers = p.tc.viewerCount(); viewers > 1 {
+				profileName = fmt.Sprintf("%s · ×%d", JSString(profileName), viewers)
+			}
+		}
 		out = append(out, Obj("streamKey", p.StreamKey, "userId", p.UserID, "username", p.Username, "channelName", p.ChannelName,
-			"channelLogo", p.ChannelLogo, "streamProfileName", p.StreamProfileName, "startTime", p.StartTime,
+			"channelLogo", p.ChannelLogo, "streamProfileName", profileName, "sharedViewers", viewers, "startTime", p.StartTime,
 			"clientIp", cleanClientIP(p.ClientIP), "clientInfo", orDefault(p.ClientInfo, "Web Client"), "mediaType", orDefault(p.MediaType, "live"), "isTranscoded", true))
 	}
 	for _, k := range a.st.redirectOrder {
@@ -614,13 +634,22 @@ func (a *App) cleanupInactiveStreams() {
 }
 
 func (p *streamProc) pid() int {
+	if p.tc != nil {
+		return p.tc.pid()
+	}
 	if p.cmd != nil && p.cmd.Process != nil {
 		return p.cmd.Process.Pid
 	}
 	return 0
 }
 
+// kill stops the session. A /stream session detaches from its transcoder, which ffmpeg survives
+// while other sessions still watch it.
 func (p *streamProc) kill() {
+	if p.tc != nil {
+		p.end(true)
+		return
+	}
 	if p.cmd != nil && p.cmd.Process != nil {
 		_ = p.cmd.Process.Kill()
 	}

@@ -1,16 +1,13 @@
 package app
 
 import (
-	"bufio"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"log"
 	"math"
 	"net/http"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -91,75 +88,17 @@ func getUSession(s *Session, k string) any {
 
 var reFfmpegLevel = regexp.MustCompile(`(?i)\[(warning|info|verbose)\]`)
 
-// subscribe registers a client of a running transcode; the returned channel closes when ffmpeg ends
-// or the client lags too far behind.
-func (p *streamProc) subscribe() (int, chan []byte) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	ch := make(chan []byte, 512)
-	id := p.nextSub
-	p.nextSub++
-	if p.subs == nil {
-		p.subs = map[int]chan []byte{}
-	}
-	select {
-	case <-p.done:
-		close(ch)
-	default:
-		p.subs[id] = ch
-	}
-	return id, ch
-}
-
-func (p *streamProc) unsubscribe(id int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if ch, ok := p.subs[id]; ok {
-		delete(p.subs, id)
-		close(ch)
-	}
-}
-
-// pump copies ffmpeg stdout to every subscriber (data is dropped while nobody listens).
-func (p *streamProc) pump(r io.Reader) {
-	buf := make([]byte, 64*1024)
-	for {
-		n, err := r.Read(buf)
-		if n > 0 {
-			chunk := append([]byte(nil), buf[:n]...)
-			p.mu.Lock()
-			for id, ch := range p.subs {
-				select {
-				case ch <- chunk:
-				default:
-					log.Printf("[STREAM] Client %d of %s is too slow; dropping it.", id, p.StreamKey)
-					delete(p.subs, id)
-					close(ch)
-				}
-			}
-			p.mu.Unlock()
-		}
-		if err != nil {
-			break
-		}
-	}
-	p.mu.Lock()
-	close(p.done)
-	for id, ch := range p.subs {
-		delete(p.subs, id)
-		close(ch)
-	}
-	p.mu.Unlock()
-}
-
-// serveSubscriber streams chunks to the client until the stream ends or the client leaves.
-// It reports whether any byte was written.
-func serveSubscriber(c *Ctx, ch chan []byte) bool {
+// serveSubscriber streams chunks to the client until the stream ends, the client leaves or stop
+// closes (the session was stopped by an admin, /api/stream/stop or the janitor). It reports
+// whether any byte was written.
+func serveSubscriber(c *Ctx, ch chan []byte, stop <-chan struct{}) bool {
 	wrote := false
 	ctx := c.R.Context()
 	for {
 		select {
 		case <-ctx.Done():
+			return wrote
+		case <-stop:
 			return wrote
 		case chunk, ok := <-ch:
 			if !ok {
@@ -264,10 +203,10 @@ func (a *App) registerStreamRoutes() {
 			refs := existing.references
 			existing.mu.Unlock()
 			log.Printf("[STREAM] Existing stream requested. Key: %s. New ref count: %d.", key, refs)
-			c.W.Header().Set("Content-Type", existing.contentType)
-			id, ch := existing.subscribe()
-			serveSubscriber(c, ch)
-			existing.unsubscribe(id)
+			c.W.Header().Set("Content-Type", existing.tc.contentType)
+			id, ch := existing.tc.subscribe()
+			serveSubscriber(c, ch, existing.done)
+			existing.tc.unsubscribe(id)
 			a.releaseStreamRef(existing, "existing")
 			return false
 		}
@@ -330,11 +269,6 @@ func (a *App) registerStreamRoutes() {
 		uaValue := JSString(ua.Get("value"))
 		args := buildSafeFfmpegArgs("-v level+"+JSString(getU(settings, "playerLogLevel"))+" "+profileCmd,
 			[][2]string{{"{streamUrl}", streamURL}, {"{userAgent}", uaValue}, {"{clientUserAgent}", uaValue}})
-		log.Printf("[STREAM] FFmpeg command args: ffmpeg %s", strings.Join(args, " "))
-
-		cmd := exec.Command("ffmpeg", args...)
-		stdout, _ := cmd.StdoutPipe()
-		stderr, _ := cmd.StderrPipe()
 		startTime := nowISO()
 		var mediaTypeQ any = Undefined
 		if q.Has("mediaType") {
@@ -345,14 +279,34 @@ func (a *App) registerStreamRoutes() {
 			vodNameV = vodName
 		}
 		mediaType := inferStreamMediaType(mediaTypeQ, vodNameV, channelID, channelName, streamURL)
-		if err := cmd.Start(); err != nil {
-			log.Printf("[STREAM] Failed to start ffmpeg process for %s: %v", key, err)
-			return c.Send(500, "Failed to start streaming service. Check server logs.")
+		contentType := contentTypeFor(command)
+		shareKey := shareKeyFor(streamURL, JSString(profileID), JSString(userAgentID), contentType, mediaType, isSeek)
+
+		// Join a running transcode of the same channel, profile and user agent, or start one.
+		// The lookup and the start happen under one lock so that two viewers arriving together
+		// do not start two encodes.
+		a.st.mu.Lock()
+		tc := a.st.transcoders[shareKey]
+		if shareKey == "" || tc == nil || !tc.acquire() {
+			tc = nil
 		}
-		p := &streamProc{cmd: cmd, contentType: contentTypeFor(command), StreamKey: key, UserID: userID, Username: username, ChannelID: channelID, ChannelName: channelName,
+		if tc != nil {
+			log.Printf("[STREAM] Joining shared transcode PID %d for %s (%d viewers).", tc.pid(), key, tc.viewerCount())
+		} else {
+			log.Printf("[STREAM] FFmpeg command args: ffmpeg %s", strings.Join(args, " "))
+			var err error
+			if tc, err = a.startTranscoder(shareKey, key, args, contentType); err != nil {
+				a.st.mu.Unlock()
+				log.Printf("[STREAM] Failed to start ffmpeg process for %s: %v", key, err)
+				return c.Send(500, "Failed to start streaming service. Check server logs.")
+			}
+		}
+		a.st.mu.Unlock()
+
+		p := &streamProc{tc: tc, StreamKey: key, UserID: userID, Username: username, ChannelID: channelID, ChannelName: channelName,
 			ChannelLogo: channelLogo, StreamProfileName: profileName, StartTime: startTime, ClientIP: clientIP, ClientInfo: clientInfo,
 			MediaType: mediaType, references: 1, lastAccess: nowMs(), done: make(chan struct{})}
-		id, ch := p.subscribe()
+		id, ch := tc.subscribe()
 		historyID, _, err := a.db.Run(`INSERT INTO stream_history (user_id, username, channel_id, channel_name, start_time, status, client_ip, channel_logo, stream_profile_name, media_type, client_info) VALUES (?, ?, ?, ?, ?, 'playing', ?, ?, ?, ?, ?)`,
 			sqlArg(userID), sqlArg(username), sqlArg(channelID), sqlArg(channelName), startTime, clientIP, sqlArg(channelLogo), sqlArg(profileName), mediaType, clientInfo)
 		if err != nil {
@@ -360,60 +314,35 @@ func (a *App) registerStreamRoutes() {
 		} else {
 			p.HistoryID = historyID
 			log.Printf("[STREAM_HISTORY] Logged stream start with history ID: %d", historyID)
-			a.st.mu.Lock()
-			a.st.setStream(key, p)
-			a.st.mu.Unlock()
-			log.Printf("[STREAM] Started FFMPEG process with PID: %d for user %s for stream key: %s.", p.pid(), JSString(userID), key)
-			a.broadcastAdminUpdate()
 		}
-		go func() {
-			sc := bufio.NewScanner(stderr)
-			sc.Buffer(make([]byte, 64*1024), 1024*1024)
-			for sc.Scan() {
-				text := strings.TrimSpace(sc.Text())
-				if text == "" {
-					continue
-				}
-				if reFfmpegLevel.MatchString(text) {
-					log.Printf("[FFMPEG] Stream: %s - %s", key, text)
-				} else {
-					log.Printf("[FFMPEG_ERROR] Stream: %s - %s", key, text)
-				}
-			}
-		}()
-		go func() {
-			p.pump(stdout)
-			code := 0
-			if err := cmd.Wait(); err != nil {
-				if ee, ok := err.(*exec.ExitError); ok {
-					code = ee.ExitCode()
-				}
-			}
-			log.Printf("[STREAM] ffmpeg process for %s exited with code %d", key, code)
-			a.st.mu.Lock()
-			cur := a.st.streams[key]
-			if cur == p {
-				a.st.deleteStream(key)
-			}
-			a.st.mu.Unlock()
-			if cur == p {
-				a.endHistory(p.HistoryID, p.StartTime, time.Now())
-			}
-			a.broadcastAdminUpdate()
-		}()
-		c.W.Header().Set("Content-Type", p.contentType)
-		if p.contentType == "video/mp4" {
+		a.st.mu.Lock()
+		select {
+		case <-tc.done: // ffmpeg already ended: its exit handler will not see this session
+		default:
+			a.st.setStream(key, p)
+		}
+		a.st.mu.Unlock()
+		log.Printf("[STREAM] Session %s for user %s reads transcode PID %d.", key, JSString(userID), p.pid())
+		a.broadcastAdminUpdate()
+
+		c.W.Header().Set("Content-Type", contentType)
+		if contentType == "video/mp4" {
 			log.Println("[STREAM] Setting Content-Type: video/mp4")
 		}
-		wrote := serveSubscriber(c, ch)
-		p.unsubscribe(id)
+		wrote := serveSubscriber(c, ch, p.done)
+		tc.unsubscribe(id)
+		a.st.mu.Lock()
+		registered := a.st.streams[key] == p
+		a.st.mu.Unlock()
+		if !registered {
+			// Not tracked (ffmpeg ended or the session was stopped): release the transcoder.
+			p.end(true)
+			a.endHistory(p.HistoryID, p.StartTime, time.Now())
+		}
 		if !wrote && c.R.Context().Err() == nil {
 			c.W.Header().Del("Content-Type")
 			return c.Send(500, "FFmpeg stream ended unexpectedly or failed to start.")
 		}
-		a.st.mu.Lock()
-		registered := a.st.streams[key] == p
-		a.st.mu.Unlock()
 		if registered {
 			a.releaseStreamRef(p, "new")
 		} else if c.R.Context().Err() != nil {
