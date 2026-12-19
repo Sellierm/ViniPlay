@@ -38,6 +38,7 @@ type App struct {
 	sched             *sourceScheduler
 	logSys            *logSystem
 	dvr               *dvrState
+	configCache       configCache
 }
 
 // Handler is a route handler or middleware; it returns false to stop the chain.

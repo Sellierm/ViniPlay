@@ -128,7 +128,9 @@ export async function apiFetch(url: string, options: RequestInit & Record<string
  */
 export async function fetchConfig() {
     console.log('[API] Fetching application configuration from /api/config.');
-    const response = await apiFetch(`/api/config?t=${Date.now()}`); // Add timestamp to prevent caching
+    // 'no-cache' makes the browser revalidate its copy with the server's ETag: an unchanged
+    // config comes back as 304 Not Modified instead of the whole guide again.
+    const response = await apiFetch('/api/config', { cache: 'no-cache' });
     if (!response) {
         console.error('[API] Failed to fetch config: No response from apiFetch.');
         return null;

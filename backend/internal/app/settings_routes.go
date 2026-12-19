@@ -130,9 +130,32 @@ func filterM3UForUser(raw string, allowed OM) string {
 
 func (a *App) registerSettingsRoutes() {
 	a.Handle("GET", "/api/config", a.requireAuth, func(c *Ctx) bool {
-		config := Obj("m3uContent", nil, "epgContent", nil, "settings", a.getSettings(), "vodMovies", []any{}, "vodSeries", []any{})
+		settings := a.getSettings()
 		allowed := a.allowedSourcesFor(c)
 		username := JSString(getUSession(c.Session, "username"))
+		us, usErr := a.userSettings(sqlArg(c.Session.Get("userId")))
+		var merged OM
+		etag := ""
+		gzipOK := acceptsGzip(c.R)
+		if usErr == nil {
+			merged = mergeSettings(settings, us)
+			sig := "default"
+			if allowed != nil {
+				sig = permissionsSignature(allowed)
+			}
+			merged.Set("userPermissionsSignature", sig)
+			etag = configETag([]string{a.cfg.LiveChannelsM3UPath, a.cfg.LiveEPGJSONPath, a.cfg.VodMoviesJSONPath, a.cfg.VodSeriesJSONPath}, merged, allowed)
+			c.W.Header().Set("ETag", etag)
+			if etagMatches(c.R.Header.Get("If-None-Match"), etag) {
+				log.Printf("[API] Config unchanged for user %s (ETag %s): 304.", username, etag)
+				return c.NoContent(304)
+			}
+			if gz := a.configCache.get(etag); gz != nil && gzipOK {
+				log.Printf("[API] Serving cached config for user %s (ETag %s, %d bytes gzipped).", username, etag, len(gz))
+				return c.sendGzippedJSON(200, gz)
+			}
+		}
+		config := Obj("m3uContent", nil, "epgContent", nil, "settings", settings, "vodMovies", []any{}, "vodSeries", []any{})
 		if data, err := os.ReadFile(a.cfg.LiveChannelsM3UPath); err == nil {
 			if allowed != nil {
 				config.Set("m3uContent", filterM3UForUser(string(data), allowed))
@@ -174,21 +197,23 @@ func (a *App) registerSettingsRoutes() {
 				}
 			}
 		}
-		us, err := a.userSettings(sqlArg(c.Session.Get("userId")))
-		if err != nil {
-			log.Printf("[API] Error fetching user settings: %v", err)
+		if usErr != nil {
+			log.Printf("[API] Error fetching user settings: %v", usErr)
 			return c.JSON(200, config)
 		}
-		merged := mergeSettings(config.Get("settings").(OM), us)
 		log.Printf("[API] Merged user settings for user ID: %s", JSString(c.Session.Get("userId")))
-		sig := "default"
-		if allowed != nil {
-			sig = permissionsSignature(allowed)
-		}
-		merged.Set("userPermissionsSignature", sig)
 		config.Set("settings", merged)
-		log.Printf("[API] Serving config with permissions signature: %s", sig)
-		return c.JSON(200, config)
+		log.Printf("[API] Serving config with permissions signature: %s", JSString(merged.Get("userPermissionsSignature")))
+		if !gzipOK {
+			return c.JSON(200, config)
+		}
+		b, err := marshalNoEscape(config)
+		if err != nil {
+			return c.JSON(200, config)
+		}
+		gz := gzipBytes(b)
+		a.configCache.put(etag, gz)
+		return c.sendGzippedJSON(200, gz)
 	})
 
 	a.Handle("POST", "/api/save/settings", a.requireAuth, func(c *Ctx) bool {
