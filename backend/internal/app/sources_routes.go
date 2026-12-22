@@ -611,33 +611,7 @@ func (a *App) registerSourceRoutes() {
 		}
 		if st == "m3u" && src != nil && src.Get("type") == "xc" {
 			log.Printf("[SOURCES_API] Deleting VOD relations for provider: %s", id)
-			err := func() error {
-				tx, err := a.db.Begin()
-				if err != nil {
-					return err
-				}
-				defer func() { _ = tx.Rollback() }()
-				for _, q := range []string{
-					`DELETE FROM provider_movie_relations WHERE provider_id = ?`,
-					`DELETE FROM provider_series_relations WHERE provider_id = ?`,
-					`DELETE FROM provider_episode_relations WHERE provider_id = ?`,
-				} {
-					if _, _, err := tx.Run(q, id); err != nil {
-						return err
-					}
-				}
-				for _, q := range []string{
-					`DELETE FROM movies WHERE id NOT IN (SELECT DISTINCT movie_id FROM provider_movie_relations)`,
-					`DELETE FROM series WHERE id NOT IN (SELECT DISTINCT series_id FROM provider_series_relations)`,
-					`DELETE FROM episodes WHERE id NOT IN (SELECT DISTINCT episode_id FROM provider_episode_relations)`,
-				} {
-					if _, _, err := tx.Run(q); err != nil {
-						return err
-					}
-				}
-				return tx.Commit()
-			}()
-			if err != nil {
+			if err := a.deleteProviderVod(id); err != nil {
 				log.Printf("[SOURCES_API] Error cleaning up VOD data for provider %s: %v", id, err)
 			} else {
 				log.Printf("[SOURCES_API] Successfully cleaned up VOD data for provider: %s", id)

@@ -57,6 +57,7 @@ func Run() error {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		a.endAllStreams()
 		a.dvrStopAll()
 		_ = srv.Shutdown(shutdown)
 	}()
@@ -70,6 +71,7 @@ func Run() error {
 
 // startBackgroundJobs mirrors the post-listen startup of server.js.
 func (a *App) startBackgroundJobs() {
+	a.closeInterruptedHistory()
 	go func() {
 		s := a.processAndMergeSources(nil)
 		log.Println("[INIT] Initial source processing complete.")
@@ -77,6 +79,7 @@ func (a *App) startBackgroundJobs() {
 			log.Printf("[INIT] Initial source processing failed: %v", err)
 		}
 		a.updateAndScheduleSourceRefreshes()
+		a.runVodPurge()
 	}()
 	go func() {
 		for range time.Tick(60 * time.Second) {
@@ -100,6 +103,7 @@ func (a *App) startBackgroundJobs() {
 			}
 			time.Sleep(time.Until(next))
 			a.autoDeleteOldRecordings()
+			a.runVodPurge()
 		}
 	}()
 	log.Println("[DVR_STORAGE] Scheduled daily cleanup of old recordings.")
