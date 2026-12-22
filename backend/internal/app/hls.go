@@ -33,6 +33,44 @@ type hlsSession struct {
 type hlsRegistry struct {
 	mu       sync.Mutex
 	sessions map[string]*hlsSession // by id
+	dirs     map[string]string      // segment directory by session id, kept a while after the session ends
+}
+
+func newHLSRegistry() *hlsRegistry {
+	return &hlsRegistry{sessions: map[string]*hlsSession{}, dirs: map[string]string{}}
+}
+
+// newDir creates the segment directory of a starting session. The same user, URL and profile always
+// give the same id, so each session gets its own directory: removing the one of an ended session
+// must not touch the session that replaced it.
+func (r *hlsRegistry) newDir(root, id string) (string, error) {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(root, id+"-")
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	r.dirs[id] = dir
+	r.mu.Unlock()
+	return dir, nil
+}
+
+// segmentDir returns the directory of the latest session with this id, or "".
+func (r *hlsRegistry) segmentDir(id string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.dirs[id]
+}
+
+func (r *hlsRegistry) removeDir(id, dir string) {
+	r.mu.Lock()
+	if r.dirs[id] == dir {
+		delete(r.dirs, id)
+	}
+	r.mu.Unlock()
+	_ = os.RemoveAll(dir)
 }
 
 var reHlsSegment = regexp.MustCompile(`^seg_[0-9]{5}\.(ts|m4s)$`)
@@ -100,7 +138,7 @@ func (a *App) touchHLS(s *hlsSession) {
 }
 
 func (a *App) registerHLSRoutes() {
-	reg := &hlsRegistry{sessions: map[string]*hlsSession{}}
+	reg := newHLSRegistry()
 
 	// GET /hls/stream.m3u8 takes the same query as /stream. Safari re-requests this URL to refresh a
 	// live playlist, so an existing session for the same user, URL and profile is reused.
@@ -161,9 +199,9 @@ func (a *App) registerHLSRoutes() {
 			if seek > 0 {
 				command = strings.Replace(command, `-i "{streamUrl}"`, fmt.Sprintf(`-ss %d -i "{streamUrl}"`, int64(seek)), 1)
 			}
-			dir := filepath.Join(a.cfg.DataDir, "hls", sid)
-			_ = os.RemoveAll(dir)
-			if err := os.MkdirAll(dir, 0o755); err != nil {
+			dir, err := reg.newDir(filepath.Join(a.cfg.DataDir, "hls"), sid)
+			if err != nil {
+				log.Printf("[HLS] Failed to create the segment directory of %s: %v", sid, err)
 				return c.Send(500, "Failed to start streaming service. Check server logs.")
 			}
 			uaValue := JSString(ua.Get("value"))
@@ -174,6 +212,7 @@ func (a *App) registerHLSRoutes() {
 			stderr, _ := cmd.StderrPipe()
 			if err := cmd.Start(); err != nil {
 				log.Printf("[HLS] Failed to start ffmpeg for %s: %v", key, err)
+				reg.removeDir(sid, dir)
 				return c.Send(500, "Failed to start streaming service. Check server logs.")
 			}
 			var channelName, channelID, channelLogo any = "Direct Stream", nil, nil
@@ -249,7 +288,7 @@ func (a *App) registerHLSRoutes() {
 				}
 				reg.mu.Unlock()
 				// Give players a moment to fetch the last segments before removing them.
-				time.AfterFunc(30*time.Second, func() { _ = os.RemoveAll(s.dir) })
+				time.AfterFunc(30*time.Second, func() { reg.removeDir(s.id, s.dir) })
 			}(s)
 		}
 		a.touchHLS(s)
@@ -283,10 +322,12 @@ func (a *App) registerHLSRoutes() {
 		reg.mu.Lock()
 		s := reg.sessions[sid]
 		reg.mu.Unlock()
-		dir := filepath.Join(a.cfg.DataDir, "hls", sid)
 		if s != nil {
 			a.touchHLS(s)
-			dir = s.dir
+		}
+		dir := reg.segmentDir(sid)
+		if dir == "" {
+			return c.Send(404, "Segment not found.")
 		}
 		f, err := os.Open(filepath.Join(dir, file))
 		if err != nil {
