@@ -588,7 +588,9 @@ func (a *App) endHistory(historyID int64, startTime string, end time.Time) {
 func (a *App) cleanupInactiveStreams() {
 	now := nowMs()
 	a.st.mu.Lock()
-	log.Printf("[JANITOR] Running cleanup for inactive streams. Active transcoded: %d, Active redirects: %d", len(a.st.streams), len(a.st.redirects))
+	if len(a.st.streams)+len(a.st.redirects) > 0 {
+		log.Printf("[JANITOR] Running cleanup for inactive streams. Active transcoded: %d, Active redirects: %d", len(a.st.streams), len(a.st.redirects))
+	}
 	broadcast := false
 	type ended struct {
 		id    int64

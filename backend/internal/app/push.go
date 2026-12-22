@@ -142,7 +142,6 @@ var _ = big.NewInt
 
 // checkAndSendNotifications mirrors src/notifications.js (run every 60 s).
 func (a *App) checkAndSendNotifications() {
-	log.Println("[PUSH_CHECKER] Running scheduled notification check for all devices.")
 	now := time.Now()
 	nowIso := isoTime(now)
 	cutoff := isoTime(now.Add(-24 * time.Hour))
