@@ -47,6 +47,9 @@ func (a *App) fetchPoster(imageURL, cacheFile, cacheMeta string) posterResult {
 	if u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return posterResult{err: &proxyErr{500, "Failed to fetch image"}} // what Node's http.get failure yields
 	}
+	if !a.isConfiguredImage(u) {
+		client.Transport = publicOnlyHTTP
+	}
 	req, _ := http.NewRequest("GET", imageURL, nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", logoAccept)
@@ -54,6 +57,10 @@ func (a *App) fetchPoster(imageURL, cacheFile, cacheMeta string) posterResult {
 	req.Header.Set("Referer", u.Scheme+"://"+u.Host+"/")
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, errPrivateAddress) {
+			log.Printf("[IMAGE_PROXY] Refused an image on a private address: %s", u.Host)
+			return posterResult{err: &proxyErr{403, "Image host not allowed"}}
+		}
 		if strings.Contains(err.Error(), "Too many redirects") {
 			return posterResult{err: &proxyErr{400, "Too many redirects"}}
 		}
@@ -148,7 +155,7 @@ func (a *App) registerImageRoutes() {
 					if Truthy(meta.Get("contentType")) {
 						ct = JSString(meta.Get("contentType"))
 					}
-					c.W.Header().Set("Content-Type", ct)
+					setImageType(c.W.Header(), ct)
 					c.W.Header().Set("Cache-Control", "public, max-age=2592000")
 					c.W.Header().Set("X-Cache", "HIT")
 					if err := serveFileBody(c, cacheFile); err != nil {
@@ -187,7 +194,7 @@ func (a *App) registerImageRoutes() {
 		if res.err != nil {
 			return c.Send(res.err.status, res.err.msg)
 		}
-		c.W.Header().Set("Content-Type", res.mime)
+		setImageType(c.W.Header(), res.mime)
 		c.W.Header().Set("Cache-Control", "public, max-age=2592000")
 		c.W.Header().Set("X-Cache", "MISS")
 		c.W.Header().Set("Content-Length", itoa(int64(len(res.buf))))
@@ -226,7 +233,7 @@ func (a *App) registerImageRoutes() {
 			if ct == "" {
 				ct = "image/png"
 			}
-			c.W.Header().Set("Content-Type", ct)
+			setImageType(c.W.Header(), ct)
 			c.W.Header().Set("Cache-Control", "public, max-age=604800")
 			c.W.Header().Set("X-Logo-Match", match)
 			_ = serveFileBody(c, path)
