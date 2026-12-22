@@ -261,7 +261,8 @@ func probeChannel(parent context.Context, url, userAgent string) healthResult {
 		return healthResult{err: "timed out"}
 	}
 	if err != nil {
-		return healthResult{err: err.Error()}
+		// ffprobe starts its message with the stream URL, which only clutters the badge's tooltip.
+		return healthResult{err: strings.TrimPrefix(err.Error(), url+": ")}
 	}
 	return parseProbeOutput(out)
 }

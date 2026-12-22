@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
+)
 
 func TestParseProbeOutput(t *testing.T) {
 	res := parseProbeOutput([]byte(`{"programs":[],"streams":[{"codec_name":"h264","codec_type":"video","width":1280,"height":720},{"codec_name":"eac3","codec_type":"audio"}]}`))
@@ -12,5 +16,17 @@ func TestParseProbeOutput(t *testing.T) {
 	}
 	if res := parseProbeOutput([]byte(`garbage`)); res.ok {
 		t.Fatal("unreadable output must fail")
+	}
+}
+
+func TestProbeErrorOmitsStreamURL(t *testing.T) {
+	old := execProbe
+	defer func() { execProbe = old }()
+	const url = "http://host/live/user/pass/1.ts"
+	execProbe = func(context.Context, ...string) ([]byte, error) {
+		return nil, errors.New(url + ": Server returned 404 Not Found")
+	}
+	if got := probeChannel(context.Background(), url, "").err; got != "Server returned 404 Not Found" {
+		t.Fatalf("err = %q", got)
 	}
 }

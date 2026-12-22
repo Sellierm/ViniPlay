@@ -569,6 +569,27 @@
                 display: none;
             }
 
+            /* The "Offline" badge is hidden with the channel name: mark the logo instead. */
+            .channel-info.channel-offline > div:first-child {
+                position: relative;
+            }
+
+            .channel-info.channel-offline > div:first-child::after {
+                content: '\2715';
+                position: absolute;
+                top: 2px;
+                left: 2px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9999px;
+                background-color: #dc2626;
+                color: white;
+                font-size: 11px;
+                font-weight: 700;
+                line-height: 18px;
+                text-align: center;
+            }
+
             .sticky-corner {
                 width: 64px;
             }
