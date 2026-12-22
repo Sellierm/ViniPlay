@@ -62,21 +62,28 @@ func (a *App) streamIdentity(c *Ctx) (userID, username any, ok bool) {
 		log.Printf("[STREAM_AUTH] ✓ Valid cast token for user %s", JSString(t.userID))
 		return t.userID, "Cast User", true
 	}
-	ip := c.RawIP
-	if ip == "" {
-		ip = c.IP
-	}
-	if i := strings.IndexByte(ip, ','); i >= 0 {
-		ip = strings.TrimSpace(ip[:i])
-	}
+	ip, local := localNetworkClient(a.cfg.TrustProxy, c.R)
 	log.Printf("[STREAM_AUTH] Checking IP: %s (original: %s)", ip, c.RawIP)
-	if strings.HasPrefix(ip, "192.168.") || strings.HasPrefix(ip, "10.") || strings.HasPrefix(ip, "172.16.") || ip == "127.0.0.1" || ip == "::1" || ip == "::ffff:127.0.0.1" {
+	if local {
 		log.Printf("[STREAM_AUTH] ✓ Allowing unauthenticated access from local network: %s", ip)
 		return int64(1), "Local Network", true
 	}
 	log.Printf("[STREAM_AUTH] ✗ Unauthorized access attempt from: %s", ip)
 	c.Send(401, "Authentication required")
 	return nil, nil, false
+}
+
+// localNetworkClient returns the client address vetted by TRUST_PROXY and whether it may stream
+// without signing in. X-Forwarded-For only counts when the peer is a trusted proxy. A forwarded
+// request from any other peer is never local: the peer may be a proxy on this network.
+func localNetworkClient(t trustProxy, r *http.Request) (ip string, local bool) {
+	ip = t.reqIP(r)
+	if r.Header.Get("X-Forwarded-For") != "" && !t.trusts(socketAddr(r), 0) {
+		return ip, false
+	}
+	local = strings.HasPrefix(ip, "192.168.") || strings.HasPrefix(ip, "10.") || strings.HasPrefix(ip, "172.16.") ||
+		ip == "127.0.0.1" || ip == "::1" || ip == "::ffff:127.0.0.1"
+	return ip, local
 }
 
 func getUSession(s *Session, k string) any {
